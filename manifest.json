@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Account Doctor",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "description": "One-click health check: tests every mail account's live server connection and reports which ones work.",
   "author": "borisxxz",
   "homepage_url": "https://cnb.cool/boris007/thunderbird_account_doctor",
@@ -29,7 +29,8 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "account-doctor@borisxxz.github.io",
-      "strict_min_version": "121.0"
+      "strict_min_version": "121.0",
+      "update_url": "https://cnb.cool/boris007/thunderbird_account_doctor/-/git/raw/main/updates-cnb.json"
     }
   },
   "background": {

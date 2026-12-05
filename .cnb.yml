@@ -4,20 +4,42 @@ main:
     - docker:
         image: node:20
       stages:
+        - name: run tests
+          script: node --test test/*.test.mjs
         - name: package check
-          script: npx --yes web-ext@8 build
+          script: npx --yes web-ext@8 build --overwrite-dest --ignore-files "test/" "README*.md" "LICENSE" ".cnb.yml" "updates-cnb.json"
 
 $:
   tag_push:
     - docker:
         image: node:20
       stages:
+        - name: run tests
+          script: node --test test/*.test.mjs
+        - name: verify update manifest
+          script: |
+            node -e "
+              const fs = require('fs');
+              const m = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
+              const u = JSON.parse(fs.readFileSync('updates-cnb.json', 'utf8'));
+              const id = m.browser_specific_settings.gecko.id;
+              const entry = u.addons?.[id]?.updates?.[0];
+              if (!entry || entry.version !== m.version) {
+                console.error('updates-cnb.json version mismatch:', entry?.version, '!=', m.version);
+                process.exit(1);
+              }
+            "
         - name: create release
           type: git:release
-        - name: package zip
-          script: npx --yes web-ext@8 build
-        - name: upload zip to release
+        - name: package xpi & zip
+          script: |
+            npx --yes web-ext@8 build --overwrite-dest --ignore-files "test/" "README*.md" "LICENSE" ".cnb.yml" "updates-cnb.json"
+            VER=$(node -p "require('./manifest.json').version")
+            cd web-ext-artifacts
+            cp "account_doctor-${VER}.zip" "account_doctor-${VER}.xpi"
+        - name: upload release assets
           image: cnbcool/attachments:latest
           settings:
             attachments:
+              - "web-ext-artifacts/*.xpi"
               - "web-ext-artifacts/*.zip"
