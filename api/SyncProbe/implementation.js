@@ -19,31 +19,50 @@ var SyncProbe = class extends ExtensionCommon.ExtensionAPI {
       SyncProbe: {
         async syncInbox(accountKey) {
           const MailServices = loadMailServices();
-          const account = MailServices.accounts.getAccountById(accountKey);
+          const account = MailServices.accounts.getAccount(accountKey);
           if (!account) throw new ExtensionError(`Account not found: ${accountKey}`);
-          const root = account.incomingServer.rootMsgFolder;
+          const server = account.incomingServer;
+          if (!server) throw new ExtensionError(`Account has no incoming server: ${accountKey}`);
+          if (server.type === "none") throw new ExtensionError("Local account has no remote server");
+          const root = server.rootMsgFolder;
+          if (!root) throw new ExtensionError(`Account has no root folder: ${accountKey}`);
           const inbox = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox) || root;
 
           return new Promise((resolve, reject) => {
+            let settled = false;
             const timer = Cc["@mozilla.org/timer;1"].createInstance(Ci.nsITimer);
+            const finish = (err) => {
+              if (settled) return;
+              settled = true;
+              timer.cancel();
+              if (err) reject(err);
+              else resolve();
+            };
             const listener = {
+              QueryInterface: ChromeUtils.generateQI(["nsIUrlListener"]),
               OnStartRunningUrl() {},
               OnStopRunningUrl(aUrl, aExitCode) {
-                timer.cancel();
-                if (Components.isSuccessCode(aExitCode)) resolve();
-                else reject(new ExtensionError(`Folder sync failed (0x${aExitCode.toString(16)})`));
-              }
+                if (Components.isSuccessCode(aExitCode)) {
+                  finish();
+                } else {
+                  const hex = (aExitCode >>> 0).toString(16).padStart(8, "0");
+                  finish(new ExtensionError(`Folder sync failed (0x${hex})`));
+                }
+              },
             };
             timer.initWithCallback(
-              () => reject(new ExtensionError("Folder sync timed out (20s)")),
+              () => finish(new ExtensionError("Folder sync timed out (20s)")),
               20000,
               Ci.nsITimer.TYPE_ONE_SHOT
             );
             try {
-              inbox.updateFolder(null, listener);
+              if (server.type === "imap") {
+                inbox.QueryInterface(Ci.nsIMsgImapMailFolder).updateFolderWithListener(null, listener);
+              } else {
+                server.getNewMessages(inbox, null, listener);
+              }
             } catch (error) {
-              timer.cancel();
-              reject(new ExtensionError(String(error.message || error)));
+              finish(new ExtensionError(String(error.message || error)));
             }
           });
         },

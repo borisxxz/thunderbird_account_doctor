@@ -14,6 +14,8 @@ const STRINGS = {
     minutesAgo: "{n} min ago",
     never: "No results yet — click the button above to run a check.",
     unchecked: "Not checked yet",
+    skipped: "Skipped (no mail folders)",
+    skippedLocal: "Skipped (local account)",
     checkOne: "Check",
   },
   "zh-CN": {
@@ -29,6 +31,8 @@ const STRINGS = {
     minutesAgo: "{n} 分钟前",
     never: "还没有检测结果——点击上方按钮开始检测。",
     unchecked: "未检测",
+    skipped: "跳过（无邮件文件夹）",
+    skippedLocal: "跳过（本地账户）",
     checkOne: "检测",
   }
 };
@@ -87,6 +91,10 @@ function makeRow({ dot, name, detail, ms, id, busy }) {
     btn.textContent = busy ? s("running") : s("checkOne");
     btn.disabled = Boolean(busy);
     btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      btn.textContent = s("running");
+      $("run").disabled = true;
+      scheduleRefresh(150);
       try { await send({ type: "doctor.runOne", accountId: id }); } catch { /* ignore */ }
       refresh();
     });
@@ -95,49 +103,63 @@ function makeRow({ dot, name, detail, ms, id, busy }) {
   return row;
 }
 
+function renderResultRow(r, busy) {
+  const dot = document.createElement("span");
+  dot.className = "dot" + (r.state === "ok" ? " ok" : r.state === "bad" ? " bad" : "");
+  const label = r.state === "ok" ? s("ok") : r.state === "bad" ? s("bad") : r.state === "running" ? s("running") : r.detail;
+  let detail = r.state === "skip" ? r.detail : `${label}${r.detail && r.state === "bad" ? " · " + r.detail : ""}`;
+  if (r.ts && r.state !== "running") detail += ` · ${agoLabel(r.ts)}`;
+  return makeRow({
+    dot,
+    name: r.name,
+    detail,
+    ms: r.state === "ok" ? r.ms : null,
+    id: r.state === "skip" ? null : r.id,
+    busy: busy || r.state === "running"
+  });
+}
+
 function render(state) {
   const list = $("list");
   list.replaceChildren();
 
-  const busy = state.running || state.runningOne;
-  if (!state.results.length) {
-    if (accountList && accountList.length) {
-      for (const a of accountList) {
+  const busy = Boolean(state.running || state.runningOne);
+  const byId = new Map(state.results.map(r => [r.id, r]));
+
+  if (accountList && accountList.length) {
+    const seen = new Set();
+    for (const a of accountList) {
+      seen.add(a.id);
+      const r = byId.get(a.id);
+      if (r) {
+        list.appendChild(renderResultRow(r, busy));
+      } else {
         list.appendChild(makeRow({
           dot: null,
           name: a.name,
-          detail: a.hasMail ? s("unchecked") : s("skipped"),
+          detail: a.hasMail ? s("unchecked") : s(a.skipKey || "skipped"),
           ms: null,
           id: a.hasMail ? a.id : null,
           busy
         }));
       }
-    } else {
-      const empty = document.createElement("p");
-      empty.className = "hint";
-      empty.textContent = s("never");
-      list.appendChild(empty);
     }
+    for (const r of state.results) {
+      if (!seen.has(r.id)) list.appendChild(renderResultRow(r, busy));
+    }
+  } else if (state.results.length) {
+    for (const r of state.results) {
+      list.appendChild(renderResultRow(r, busy));
+    }
+  } else {
+    const empty = document.createElement("p");
+    empty.className = "hint";
+    empty.textContent = s("never");
+    list.appendChild(empty);
     return;
   }
 
-  for (const r of state.results) {
-    const dot = document.createElement("span");
-    dot.className = "dot" + (r.state === "ok" ? " ok" : r.state === "bad" ? " bad" : "");
-    const label = r.state === "ok" ? s("ok") : r.state === "bad" ? s("bad") : r.state === "running" ? s("running") : r.detail;
-    let detail = r.state === "skip" ? r.detail : `${label}${r.detail && r.state === "bad" ? " · " + r.detail : ""}`;
-    if (r.ts && r.state !== "running") detail += ` · ${agoLabel(r.ts)}`;
-    list.appendChild(makeRow({
-      dot,
-      name: r.name,
-      detail,
-      ms: r.state === "ok" ? r.ms : null,
-      id: r.id,
-      busy: busy || r.state === "running"
-    }));
-  }
-
-  if (!busy) {
+  if (!busy && state.results.length) {
     const ok = state.results.filter(r => r.state === "ok").length;
     const bad = state.results.filter(r => r.state === "bad").length;
     if (ok + bad > 0) {
@@ -151,6 +173,11 @@ function render(state) {
 
 let pollTimer = null;
 
+function scheduleRefresh(delayMs) {
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(refresh, delayMs);
+}
+
 async function refresh() {
   let state = { running: false, runningOne: null, startedAt: 0, results: [] };
   try {
@@ -161,16 +188,17 @@ async function refresh() {
   }
 
   render(state);
-  const busy = state.running || state.runningOne;
+  const busy = Boolean(state.running || state.runningOne);
   $("run").disabled = busy;
   $("run").textContent = state.running ? s("running") : s("run");
 
-  clearTimeout(pollTimer);
-  pollTimer = setTimeout(refresh, busy ? 800 : 10000);
+  scheduleRefresh(busy ? 800 : 10000);
 }
 
 $("run").addEventListener("click", async () => {
   $("run").disabled = true;
+  $("run").textContent = s("running");
+  scheduleRefresh(150);
   try { await send({ type: "doctor.run" }); } catch { /* ignore */ }
   refresh();
 });

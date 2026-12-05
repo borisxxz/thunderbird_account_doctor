@@ -3,7 +3,7 @@
 English | **[中文](./README.md)**
 
 ![Thunderbird](https://img.shields.io/badge/Thunderbird-121%2B-%230F8FFF?logo=thunderbird&logoColor=white)
-![Version](https://img.shields.io/badge/version-0.0.6-indigo)
+![Version](https://img.shields.io/badge/version-0.0.7-indigo)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 > One-click health check add-on for Thunderbird: tests every mail account's live inbox sync connection and latency.
@@ -29,8 +29,8 @@ Download the zip from [CNB Releases](https://cnb.cool/boris007/thunderbird_accou
 
 ```bash
 # Bump version in manifest.json → commit →
-git tag v0.0.6
-git push cnb main v0.0.6   # CNB builds and attaches the release zip automatically
+git tag v0.0.7
+git push cnb main v0.0.7   # CNB builds and attaches the release zip automatically
 ```
 
 ## Compatibility

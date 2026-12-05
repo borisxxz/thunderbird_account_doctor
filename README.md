@@ -3,7 +3,7 @@
 **[English](./README.en.md)** | 中文
 
 ![Thunderbird](https://img.shields.io/badge/Thunderbird-121%2B-%230F8FFF?logo=thunderbird&logoColor=white)
-![Version](https://img.shields.io/badge/version-0.0.6-indigo)
+![Version](https://img.shields.io/badge/version-0.0.7-indigo)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 > Thunderbird 账户体检插件：一键检测全部或单个邮箱账户的真实服务器同步连通性与延迟。
@@ -29,8 +29,8 @@
 
 ```bash
 # 修改 manifest.json 版本号 → 提交 →
-git tag v0.0.6
-git push cnb main v0.0.6   # CNB 云原生构建自动打包并发布 Release
+git tag v0.0.7
+git push cnb main v0.0.7   # CNB 云原生构建自动打包并发布 Release
 ```
 
 ## 兼容性

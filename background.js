@@ -1,8 +1,16 @@
 "use strict";
 
 const STRINGS = {
-  "en": { skipped: "Skipped (no mail folders)", running: "Checking…" },
-  "zh-CN": { skipped: "跳过（无邮件文件夹）", running: "检测中…" }
+  "en": {
+    skipped: "Skipped (no mail folders)",
+    skippedLocal: "Skipped (local account)",
+    running: "Checking…"
+  },
+  "zh-CN": {
+    skipped: "跳过（无邮件文件夹）",
+    skippedLocal: "跳过（本地账户）",
+    running: "检测中…"
+  }
 };
 const lang = (navigator.language || "en").startsWith("zh") ? "zh-CN" : "en";
 const s = (key) => STRINGS[lang][key] ?? key;
@@ -37,6 +45,12 @@ async function checkAccount(account) {
   return Date.now() - t0;
 }
 
+function skipReasonFor(account) {
+  if (!account.rootFolder) return 'skipped';
+  if (account.type === 'none') return 'skippedLocal';
+  return null;
+}
+
 async function run() {
   if (state.running || state.runningOne) return state;
   state = { running: true, runningOne: null, startedAt: Date.now(), results: [] };
@@ -45,15 +59,16 @@ async function run() {
   try {
     accounts = await messenger.accounts.list(false);
   } catch (error) {
-    state = { running: false, startedAt: Date.now(), results: [{ id: 'error', state: 'bad', name: String(error.message || error), detail: '', ms: null, ts: Date.now() }] };
+    state = { running: false, runningOne: null, startedAt: Date.now(), results: [{ id: 'error', state: 'bad', name: String(error.message || error), detail: '', ms: null, ts: Date.now() }] };
     return state;
   }
 
   const results = [];
   for (const account of accounts) {
     const name = (account.identities && account.identities[0] && account.identities[0].email) || account.name || account.id;
-    if (!account.rootFolder) {
-      results.push({ id: account.id, state: 'skip', name, detail: s('skipped'), ms: null, ts: Date.now() });
+    const skipKey = skipReasonFor(account);
+    if (skipKey) {
+      results.push({ id: account.id, state: 'skip', name, detail: s(skipKey), ms: null, ts: Date.now() });
       state = { ...state, results: [...results] };
       continue;
     }
@@ -79,7 +94,7 @@ async function runOne(accountId) {
   try {
     account = (await messenger.accounts.list(false)).find(a => a.id === accountId);
   } catch { return state; }
-  if (!account || !account.rootFolder) return state;
+  if (!account || skipReasonFor(account)) return state;
 
   const name = (account.identities && account.identities[0] && account.identities[0].email) || account.name || account.id;
   state = { ...state, runningOne: accountId };
@@ -103,11 +118,15 @@ async function runOne(accountId) {
 async function listAccounts() {
   try {
     const accounts = await messenger.accounts.list(false);
-    return accounts.map(a => ({
-      id: a.id,
-      name: (a.identities && a.identities[0] && a.identities[0].email) || a.name || a.id,
-      hasMail: Boolean(a.rootFolder)
-    }));
+    return accounts.map(a => {
+      const skipKey = skipReasonFor(a);
+      return {
+        id: a.id,
+        name: (a.identities && a.identities[0] && a.identities[0].email) || a.name || a.id,
+        hasMail: !skipKey,
+        skipKey
+      };
+    });
   } catch (error) {
     return [{ id: 'error', name: String(error.message || error), hasMail: false }];
   }
