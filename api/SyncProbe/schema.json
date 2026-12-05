@@ -1,0 +1,20 @@
+[
+  {
+    "namespace": "SyncProbe",
+    "functions": [
+      {
+        "name": "syncInbox",
+        "type": "function",
+        "description": "Runs a real folder sync (same as clicking Get Messages) on the account's inbox. Read-only server round-trip.",
+        "async": true,
+        "parameters": [
+          {
+            "name": "accountKey",
+            "type": "string",
+            "description": "The account key (e.g. account1)."
+          }
+        ]
+      }
+    ]
+  }
+]
