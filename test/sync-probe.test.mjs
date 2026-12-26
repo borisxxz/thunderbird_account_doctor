@@ -166,11 +166,12 @@ test('rejects once on timeout even if listener fires later', async () => {
   assert.doesNotThrow(() => savedListener.OnStopRunningUrl(null, 0));
 });
 
-test('manifest.json and updates-cnb.json are valid JSON with matching version', () => {
+test('CNB updates are scoped to this add-on ID', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
   const updates = JSON.parse(fs.readFileSync(path.join(root, 'updates-cnb.json'), 'utf8'));
   const id = manifest.browser_specific_settings.gecko.id;
-  assert.equal(updates.addons[id].updates[0].version, manifest.version);
+  assert.deepEqual(Object.keys(updates.addons), [id]);
+  assert.equal(updates.addons[id].updates.length, 1);
 });
 
 test('successful POP3 login needs no inbox or message access', async () => {
