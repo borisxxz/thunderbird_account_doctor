@@ -3,7 +3,7 @@
 English | **[中文](./README.md)**
 
 ![Thunderbird](https://img.shields.io/badge/Thunderbird-121%2B-%230F8FFF?logo=thunderbird&logoColor=white)
-![Version](https://img.shields.io/badge/version-0.0.10-indigo)
+![Version](https://img.shields.io/badge/version-0.0.11-indigo)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 > One-click health check add-on for Thunderbird: checks IMAP inbox sync, POP3 login and response times.
@@ -17,7 +17,7 @@ English | **[中文](./README.md)**
 
 ## How it works
 
-Changes in 0.0.10.
+Version 0.0.11 restores error details from Thunderbird. If a probe fails or times out, the results show the status code or timeout message.
 
 - IMAP still uses Thunderbird’s inbox sync, which can update local caches. POP3 checks login without fetching messages. Other protocols and local accounts are skipped.
 - The add-on never sends test messages or deletes folders, including names with the old .doctor-probe- prefix. The manifest requests only accountsRead. The experimental API still has access to Thunderbird internals.

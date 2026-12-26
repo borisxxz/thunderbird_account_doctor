@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const implSource = fs.readFileSync(path.join(root, 'api', 'SyncProbe', 'implementation.js'), 'utf8');
 
+class ExtensionError extends Error {}
+
 function loadApi(accounts, { triggerTimeout = false, cancelFails = false } = {}) {
   const calls = [];
   let timerCanceled = false;
@@ -15,10 +17,13 @@ function loadApi(accounts, { triggerTimeout = false, cancelFails = false } = {})
   const ctx = {
     ExtensionCommon: {
       ExtensionAPI: class {},
-      ExtensionError: class ExtensionError extends Error {},
     },
     ChromeUtils: {
-      importESModule() {
+      importESModule(url) {
+        if (url === 'resource://gre/modules/ExtensionUtils.sys.mjs') {
+          return { ExtensionUtils: { ExtensionError } };
+        }
+        assert.equal(url, 'resource:///modules/MailServices.sys.mjs');
         return {
           MailServices: {
             accounts: {
@@ -60,6 +65,12 @@ function loadApi(accounts, { triggerTimeout = false, cancelFails = false } = {})
   const api = new ctx.SyncProbe().getAPI({}).SyncProbe;
   return { api, calls, isTimerCanceled: () => timerCanceled };
 }
+
+test('returns a Thunderbird ExtensionError for a rejected account probe', async () => {
+  const { api } = loadApi({ local: { incomingServer: { type: 'none' } } });
+  await assert.rejects(api.syncInbox('local'), error =>
+    error instanceof ExtensionError && error.message === 'Local account has no remote server');
+});
 
 test('IMAP account uses QueryInterface(nsIMsgImapMailFolder).updateFolderWithListener', async () => {
   let seen = null;

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Account Doctor",
-  "version": "0.0.10",
+  "version": "0.0.11",
   "description": "One-click health check: checks IMAP inbox sync and POP3 login without sending test mail or deleting folders.",
   "author": "borisxxz",
   "homepage_url": "https://github.com/borisxxz/thunderbird_account_doctor",

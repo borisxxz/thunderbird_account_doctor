@@ -3,7 +3,7 @@
 **[English](./README.en.md)** | 中文
 
 ![Thunderbird](https://img.shields.io/badge/Thunderbird-121%2B-%230F8FFF?logo=thunderbird&logoColor=white)
-![Version](https://img.shields.io/badge/version-0.0.10-indigo)
+![Version](https://img.shields.io/badge/version-0.0.11-indigo)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 > Thunderbird 账户体检插件：一键检测全部或单个邮箱账户的 IMAP 收件箱同步、POP3 登录和响应耗时。
@@ -17,7 +17,7 @@
 
 ## 工作原理
 
-0.0.10 版本包含以下改进。
+0.0.11 修复了探测失败时错误详情丢失的问题。原生接口返回失败状态码或触发超时后，插件现在能显示具体原因。
 
 - IMAP 仍使用 Thunderbird 原生收件箱同步，可能按账户设置更新本地缓存。POP3 仅验证登录，认证后结束，不调用收信操作。登录成功不代表已验证下载邮件。其他协议和本地账户显示跳过。
 - 插件不会发送测试邮件，不扫描或删除历史探测文件夹，即使文件夹名称以 .doctor-probe- 开头。仅声明 accountsRead 权限。实验接口仍有访问 Thunderbird 内部功能的能力。
