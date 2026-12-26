@@ -22,6 +22,7 @@ These changes apply to the source tree and are not in the published 0.0.9 build.
 - IMAP still uses Thunderbird’s inbox sync, which can update local caches. POP3 checks login without fetching messages. Other protocols and local accounts are skipped.
 - The add-on never sends test messages or deletes folders, including names with the old .doctor-probe- prefix. The manifest requests only accountsRead. The experimental API still has access to Thunderbird internals.
 - Listing accounts times out after 10 seconds. The native probe has a 20-second timer and the background bridge has a 25-second deadline. Late replies cannot replace newer results. The underlying connection may continue after a timeout. Repeated clicks do not start concurrent probes.
+- If listing accounts fails, retry an individual account. Once the list is readable and the account is found, the old list error clears while other account results remain.
 
 ## Installation & Dual-Channel Auto-Update
 

@@ -134,3 +134,19 @@ test('a malformed account list is reported without leaving the global lock set',
   assert.equal(result.running, false);
   assert.equal(result.results[0].state, 'bad');
 });
+
+test('a successful individual retry clears the previous account-list error', async () => {
+  let available = false;
+  const app = sandbox({ list: async () => {
+    if (!available) throw new Error('list unavailable');
+    return [main, other];
+  } });
+  const failed = await app.send('run');
+  assert.equal(failed.results[0].id, 'error');
+  available = true;
+  await app.send('runOne', main.id);
+  const recovered = await app.send('runOne', other.id);
+  assert.deepEqual(Array.from(recovered.results, row => [row.id, row.state]),
+    [['a', 'ok'], ['b', 'ok']]);
+  assert.deepEqual(app.calls, ['a', 'b']);
+});

@@ -119,6 +119,9 @@ async function runOne(accountId) {
   try {
     const account = (await readAccounts()).find(a => a.id === accountId);
     if (!account) throw new Error(s("missing"));
+    // The account list is readable again. Keep actual probe results, but do
+    // not count the old list failure as another failed account in the popup.
+    state = { ...state, results: state.results.filter(row => row.id !== 'error') };
     name = account.identities?.[0]?.email || account.name || accountId;
     const skip = skipReasonFor(account);
     if (skip) {

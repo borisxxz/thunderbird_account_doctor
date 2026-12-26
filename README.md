@@ -22,6 +22,7 @@
 - IMAP 仍使用 Thunderbird 原生收件箱同步，可能按账户设置更新本地缓存。POP3 仅验证登录，认证后结束，不调用收信操作。登录成功不代表已验证下载邮件。其他协议和本地账户显示跳过。
 - 插件不会发送测试邮件，不扫描或删除历史探测文件夹，即使文件夹名称以 .doctor-probe- 开头。仅声明 accountsRead 权限。实验接口仍有访问 Thunderbird 内部功能的能力。
 - 获取账户列表最多等 10 秒，原生探测最多等 20 秒，后台另设 25 秒响应上限。超时后忽略迟到结果，继续检测下一个账户。超时表示已停止等待，不能保证底层网络连接已断开。
+- 读取列表失败后，可单独重试一个账户。重新读到该账户时会清除旧的列表错误，保留其他账户的检测结果。
 - 重复点击只保留正在运行的任务。列表加载失败后可重试。判断依据见 [Mozilla IMAP 文件夹接口](https://searchfox.org/comm-central/source/mailnews/imap/public/nsIMsgImapMailFolder.idl) 和 [POP3 认证流程](https://searchfox.org/comm-central/source/mailnews/local/src/Pop3Client.sys.mjs)。
 
 ## 安装与双渠道自动更新
