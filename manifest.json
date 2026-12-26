@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Account Doctor",
   "version": "0.0.9",
-  "description": "One-click health check: tests every mail account's live server connection and reports which ones work.",
+  "description": "One-click health check: checks IMAP inbox sync and POP3 login without sending test mail or deleting folders.",
   "author": "borisxxz",
   "homepage_url": "https://github.com/borisxxz/thunderbird_account_doctor",
   "icons": {
@@ -12,9 +12,7 @@
     "128": "icons/icon-128.png"
   },
   "permissions": [
-    "accountsRead",
-    "accountsFolders",
-    "messagesDelete"
+    "accountsRead"
   ],
   "browser_action": {
     "default_title": "Account Doctor",

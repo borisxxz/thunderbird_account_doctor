@@ -1,8 +1,6 @@
 "use strict";
 
-// Experiment API: performs a real IMAP folder sync (SELECT + status), the
-// same internal action Thunderbird runs when you click "Get Messages".
-// Strictly read-only — nothing is created, written or deleted.
+// IMAP retains the inbox sync. POP3 checks authentication without fetching mail.
 var SyncProbe = class extends ExtensionCommon.ExtensionAPI {
   getAPI(context) {
     const { ExtensionError } = ExtensionCommon;
@@ -24,9 +22,10 @@ var SyncProbe = class extends ExtensionCommon.ExtensionAPI {
           const server = account.incomingServer;
           if (!server) throw new ExtensionError(`Account has no incoming server: ${accountKey}`);
           if (server.type === "none") throw new ExtensionError("Local account has no remote server");
-          const root = server.rootMsgFolder;
-          if (!root) throw new ExtensionError(`Account has no root folder: ${accountKey}`);
-          const inbox = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox) || root;
+          if (server.type !== "imap" && server.type !== "pop3") {
+            throw new ExtensionError("Unsupported server type");
+          }
+          const operation = server.type === "imap" ? "Folder sync" : "POP3 login";
 
           return new Promise((resolve, reject) => {
             let settled = false;
@@ -34,7 +33,7 @@ var SyncProbe = class extends ExtensionCommon.ExtensionAPI {
             const finish = (err) => {
               if (settled) return;
               settled = true;
-              timer.cancel();
+              try { timer.cancel(); } catch { /* Already stopped during teardown. */ }
               if (err) reject(err);
               else resolve();
             };
@@ -46,23 +45,32 @@ var SyncProbe = class extends ExtensionCommon.ExtensionAPI {
                   finish();
                 } else {
                   const hex = (aExitCode >>> 0).toString(16).padStart(8, "0");
-                  finish(new ExtensionError(`Folder sync failed (0x${hex})`));
+                  finish(new ExtensionError(`${operation} failed (0x${hex})`));
                 }
               },
             };
             timer.initWithCallback(
-              () => finish(new ExtensionError("Folder sync timed out (20s)")),
+              () => finish(new ExtensionError(operation + " timed out (20s)")),
               20000,
               Ci.nsITimer.TYPE_ONE_SHOT
             );
             try {
               if (server.type === "imap") {
+                const root = server.rootMsgFolder;
+                if (!root) throw new ExtensionError(`Account has no root folder: ${accountKey}`);
+                const inbox = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox) || root;
                 inbox.QueryInterface(Ci.nsIMsgImapMailFolder).updateFolderWithListener(null, listener);
               } else {
-                server.getNewMessages(inbox, null, listener);
+                // Older interfaces expect a nullable nsIMsgWindow, newer
+                // versions an interactive flag. null supplies no window and
+                // converts to false. Never fall back to downloading messages.
+                if (typeof server.verifyLogon !== "function") {
+                  throw new ExtensionError("POP3 login check is unavailable");
+                }
+                server.verifyLogon(listener, null);
               }
             } catch (error) {
-              finish(new ExtensionError(String(error.message || error)));
+              finish(new ExtensionError(String(error?.message || error)));
             }
           });
         },

@@ -6,18 +6,22 @@ English | **[中文](./README.md)**
 ![Version](https://img.shields.io/badge/version-0.0.9-indigo)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
-> One-click health check add-on for Thunderbird: tests every mail account's live inbox sync connection and latency.
+> One-click health check add-on for Thunderbird: checks IMAP inbox sync, POP3 login and response times.
 
 ## Features
 
-- **Check all accounts**: Click the toolbar icon → **Check all accounts** to probe each mail account sequentially and report status + round-trip latency (ms).
+- **Check all accounts**: Click the toolbar icon → **Check all accounts** to probe each supported account sequentially and report status + round-trip latency (ms).
 - **Single-account check**: Re-check any individual account via its **Check** button.
 - **Persistent session results**: Results stay cached in memory until you trigger another run, with relative timestamps.
 - **Bilingual & theme-aware**: Follows Thunderbird's locale (English / Simplified Chinese) and system light/dark colors.
 
 ## How it works
 
-Uses a Thunderbird Experiment API (`api/SyncProbe/`) to trigger an inbox folder sync probe (equivalent to clicking **Get Messages**) without creating or sending test emails (includes best-effort cleanup of leftover `.doctor-probe-*` folders from earlier versions).
+These changes apply to the source tree and are not in the published 0.0.9 build.
+
+- IMAP still uses Thunderbird’s inbox sync, which can update local caches. POP3 checks login without fetching messages. Other protocols and local accounts are skipped.
+- The add-on never sends test messages or deletes folders, including names with the old .doctor-probe- prefix. The manifest requests only accountsRead. The experimental API still has access to Thunderbird internals.
+- Listing accounts times out after 10 seconds. The native probe has a 20-second timer and the background bridge has a 25-second deadline. Late replies cannot replace newer results. The underlying connection may continue after a timeout. Repeated clicks do not start concurrent probes.
 
 ## Installation & Dual-Channel Auto-Update
 
@@ -28,14 +32,13 @@ Uses a Thunderbird Experiment API (`api/SyncProbe/`) to trigger an inbox folder 
 ## Testing & Release
 
 ```bash
-# Run zero-dependency unit tests
 node --test test/*.test.mjs
-
-# Bump version in manifest.json and updates-cnb.json → commit →
-git tag v0.0.9
-git push github main v0.0.9   # GitHub Release + updates-cnb.json + CNB mirror
-git push cnb main v0.0.9      # Push to CNB directly if CNB_TOKEN is not set
+python test/package-check.py
 ```
+
+The first command runs mock tests and checks the update feeds. The optional packaging check needs Python 3 and npx. It downloads web-ext 8 on the first run, builds both flavors in temporary directories and verifies their names, contents, CRC, update URLs, ID and version. It does not install an add-on or access mail.
+
+For a release, choose an unused version and verify that manifest.json, updates-cnb.json, the tag and asset names agree. Check both channels in isolated Thunderbird profiles after the release assets become available. Include offline timeouts, repeated clicks and preservation of existing folders.
 
 ## Compatibility
 

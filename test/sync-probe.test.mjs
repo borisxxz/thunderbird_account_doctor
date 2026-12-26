@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const implSource = fs.readFileSync(path.join(root, 'api', 'SyncProbe', 'implementation.js'), 'utf8');
 
-function loadApi(accounts, { triggerTimeout = false } = {}) {
+function loadApi(accounts, { triggerTimeout = false, cancelFails = false } = {}) {
   const calls = [];
   let timerCanceled = false;
 
@@ -45,6 +45,7 @@ function loadApi(accounts, { triggerTimeout = false } = {}) {
             },
             cancel() {
               timerCanceled = true;
+              if (cancelFails) throw new Error("Timer already destroyed");
             },
           };
         },
@@ -90,7 +91,7 @@ test('IMAP account uses QueryInterface(nsIMsgImapMailFolder).updateFolderWithLis
   assert.equal(isTimerCanceled(), true);
 });
 
-test('POP3 account calls server.getNewMessages and formats signed nsresult as unsigned hex', async () => {
+test('POP3 verifies login without downloading messages and formats signed nsresult as unsigned hex', async () => {
   let calledPop = false;
   const { api, isTimerCanceled } = loadApi({
     account2: {
@@ -101,17 +102,30 @@ test('POP3 account calls server.getNewMessages and formats signed nsresult as un
             return { name: 'Inbox' };
           },
         },
-        getNewMessages(folder, win, listener) {
-          calledPop = folder.name === 'Inbox' && win === null;
+        getNewMessages() { assert.fail('must not retrieve POP3 mail'); },
+        verifyLogon(listener, win) {
+          calledPop = win === null;
           listener.OnStopRunningUrl(null, -2142568435); // 0x804b000d
         },
       },
     },
   });
 
-  await assert.rejects(() => api.syncInbox('account2'), /Folder sync failed \(0x804b000d\)/);
+  await assert.rejects(() => api.syncInbox('account2'), /POP3 login failed \(0x804b000d\)/);
   assert.equal(calledPop, true);
   assert.equal(isTimerCanceled(), true);
+});
+
+test('a missing POP3 verifier fails closed and unknown protocols never fetch mail', async () => {
+  let calls = 0;
+  const getNewMessages = () => { calls++; };
+  const { api } = loadApi({
+    pop: { incomingServer: { type: 'pop3', getNewMessages } },
+    rss: { incomingServer: { type: 'rss', getNewMessages } },
+  });
+  await assert.rejects(api.syncInbox('pop'), /unavailable/);
+  await assert.rejects(api.syncInbox('rss'), /Unsupported/);
+  assert.equal(calls, 0);
 });
 
 test('rejects local accounts, missing accounts, and accounts without incomingServer', async () => {
@@ -146,7 +160,7 @@ test('rejects once on timeout even if listener fires later', async () => {
         },
       },
     },
-  }, { triggerTimeout: true });
+  }, { triggerTimeout: true, cancelFails: true });
 
   await assert.rejects(() => api.syncInbox('slow'), /timed out \(20s\)/);
   assert.doesNotThrow(() => savedListener.OnStopRunningUrl(null, 0));
@@ -157,4 +171,15 @@ test('manifest.json and updates-cnb.json are valid JSON with matching version', 
   const updates = JSON.parse(fs.readFileSync(path.join(root, 'updates-cnb.json'), 'utf8'));
   const id = manifest.browser_specific_settings.gecko.id;
   assert.equal(updates.addons[id].updates[0].version, manifest.version);
+});
+
+test('successful POP3 login needs no inbox or message access', async () => {
+  const { api, isTimerCanceled } = loadApi({
+    mail: { incomingServer: { type: 'pop3',
+      get rootMsgFolder() { throw new Error('folder access'); },
+      verifyLogon(listener) { listener.OnStopRunningUrl(null, 0); },
+    } },
+  });
+  await api.syncInbox('mail');
+  assert.equal(isTimerCanceled(), true);
 });

@@ -5,7 +5,7 @@ const STRINGS = {
     title: "Account Doctor",
     run: "Check all accounts",
     running: "Checking…",
-    hint: "Each check runs a real inbox sync (same as clicking Get Messages) — strictly read-only: nothing is created, written, or deleted. Results are kept; nothing re-runs until you ask.",
+    hint: "IMAP syncs the inbox using your mail settings. POP3 checks login only. The add-on does not delete folders or send test mail. Checks run only on request.",
     ok: "Connected",
     bad: "Failed",
     done: "{ok} connected, {bad} failed.",
@@ -16,13 +16,14 @@ const STRINGS = {
     unchecked: "Not checked yet",
     skipped: "Skipped (no mail folders)",
     skippedLocal: "Skipped (local account)",
+    unsupported: "Skipped (only IMAP and POP3 are supported)",
     checkOne: "Check",
   },
   "zh-CN": {
     title: "账户体检",
     run: "检测全部账户",
     running: "检测中…",
-    hint: "检测方式：对该账户执行一次真实的收件箱同步（等同于点一次“获取消息”）——纯只读，不创建、不写入、不删除任何东西。检测结果会保留，不会自动重新检测。",
+    hint: "IMAP 按现有设置同步收件箱，POP3 只验证登录。插件不删除文件夹，也不发送测试邮件。仅在你点击时检测。",
     ok: "连接正常",
     bad: "连接失败",
     done: "{ok} 个正常，{bad} 个失败。",
@@ -33,6 +34,7 @@ const STRINGS = {
     unchecked: "未检测",
     skipped: "跳过（无邮件文件夹）",
     skippedLocal: "跳过（本地账户）",
+    unsupported: "跳过（仅支持 IMAP 和 POP3）",
     checkOne: "检测",
   }
 };
@@ -114,7 +116,7 @@ function renderResultRow(r, busy) {
     name: r.name,
     detail,
     ms: r.state === "ok" ? r.ms : null,
-    id: r.state === "skip" ? null : r.id,
+    id: r.state === "skip" || r.id === "error" ? null : r.id,
     busy: busy || r.state === "running"
   });
 }
@@ -183,7 +185,7 @@ async function refresh() {
   try {
     state = await send({ type: "doctor.status" }) || state;
   } catch { /* background not ready */ }
-  if (!accountList) {
+  if (!accountList || (!state.running && !state.runningOne && accountList[0]?.id === "error")) {
     try { accountList = await send({ type: "doctor.accounts" }); } catch { accountList = null; }
   }
 

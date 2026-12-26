@@ -4,11 +4,19 @@ const STRINGS = {
   "en": {
     skipped: "Skipped (no mail folders)",
     skippedLocal: "Skipped (local account)",
+    unsupported: "Skipped (only IMAP and POP3 are supported)",
+    listTimeout: "Account list timed out (10s)",
+    probeTimeout: "No response from the sync probe (25s)",
+    missing: "Account unavailable",
     running: "Checking…"
   },
   "zh-CN": {
     skipped: "跳过（无邮件文件夹）",
     skippedLocal: "跳过（本地账户）",
+    unsupported: "跳过（仅支持 IMAP 和 POP3）",
+    listTimeout: "读取账户列表超时（10 秒）",
+    probeTimeout: "同步探测未响应（25 秒）",
+    missing: "账户已不可用",
     running: "检测中…"
   }
 };
@@ -19,35 +27,42 @@ let state = { running: false, runningOne: null, startedAt: 0, results: [] };
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
-// Probe via a real folder sync (Experiment API) — the same internal
-// action as clicking "Get Messages". Read-only, works with empty inboxes.
-
-// One-time cleanup for leftover probe folders from buggy earlier versions.
-async function cleanProbeFolders(rootId) {
-  let subs = [];
+// Guard messaging as well as the native 20-second timer. A late result
+// belongs to its original promise and cannot update a newer check.
+async function withDeadline(promise, ms, message) {
+  let timer;
   try {
-    subs = await messenger.folders.getSubFolders(rootId);
-  } catch { return; }
-  for (const f of subs) {
-    if (String(f.name).startsWith('.doctor-probe-')) {
-      await messenger.folders.delete(f.id);
-    }
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(s(message))), ms);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+async function readAccounts() {
+  const accounts = await withDeadline(messenger.accounts.list(false), 10000, "listTimeout");
+  if (!Array.isArray(accounts) || accounts.some(a => !a?.id)) throw new Error(s("missing"));
+  return accounts;
 }
 
 async function checkAccount(account) {
-  // Clean leftovers from earlier versions (best effort, silent).
-  if (typeof messenger.folders.delete === 'function') {
-    try { await cleanProbeFolders(account.rootFolder.id); } catch { /* ignore */ }
-  }
   const t0 = Date.now();
-  await messenger.SyncProbe.syncInbox(account.id);
+  await withDeadline(messenger.SyncProbe.syncInbox(account.id), 25000, "probeTimeout");
   return Date.now() - t0;
 }
 
+function errorDetail(error) {
+  return String(error?.message || error).slice(0, 140);
+}
+
 function skipReasonFor(account) {
-  if (!account.rootFolder) return 'skipped';
   if (account.type === 'none') return 'skippedLocal';
+  if (account.type !== 'imap' && account.type !== 'pop3') return 'unsupported';
+  if (!account.rootFolder && account.type === 'imap') return 'skipped';
   return null;
 }
 
@@ -57,15 +72,15 @@ async function run() {
 
   let accounts = [];
   try {
-    accounts = await messenger.accounts.list(false);
+    accounts = await readAccounts();
   } catch (error) {
-    state = { running: false, runningOne: null, startedAt: Date.now(), results: [{ id: 'error', state: 'bad', name: String(error.message || error), detail: '', ms: null, ts: Date.now() }] };
+    state = { running: false, runningOne: null, startedAt: Date.now(), results: [{ id: 'error', state: 'bad', name: errorDetail(error), detail: '', ms: null, ts: Date.now() }] };
     return state;
   }
 
   const results = [];
   for (const account of accounts) {
-    const name = (account.identities && account.identities[0] && account.identities[0].email) || account.name || account.id;
+    const name = account.identities?.[0]?.email || account.name || account.id;
     const skipKey = skipReasonFor(account);
     if (skipKey) {
       results.push({ id: account.id, state: 'skip', name, detail: s(skipKey), ms: null, ts: Date.now() });
@@ -76,9 +91,9 @@ async function run() {
     state = { ...state, results: [...results] };
     try {
       const ms = await checkAccount(account);
-      results[results.length - 1] = { id: account.id, state: 'ok', name, detail: account.rootFolder.name || '', ms, ts: Date.now() };
+      results[results.length - 1] = { id: account.id, state: 'ok', name, detail: account.rootFolder?.name || '', ms, ts: Date.now() };
     } catch (error) {
-      results[results.length - 1] = { id: account.id, state: 'bad', name, detail: String(error.message || error).slice(0, 140), ms: null, ts: Date.now() };
+      results[results.length - 1] = { id: account.id, state: 'bad', name, detail: errorDetail(error), ms: null, ts: Date.now() };
     }
     state = { ...state, results: [...results] };
     await sleep(400);
@@ -89,46 +104,52 @@ async function run() {
 }
 
 async function runOne(accountId) {
-  if (state.running || state.runningOne) return state;
-  let account;
-  try {
-    account = (await messenger.accounts.list(false)).find(a => a.id === accountId);
-  } catch { return state; }
-  if (!account || skipReasonFor(account)) return state;
-
-  const name = (account.identities && account.identities[0] && account.identities[0].email) || account.name || account.id;
-  state = { ...state, runningOne: accountId };
-  const setResult = (r) => {
+  if (!accountId || state.running || state.runningOne) return state;
+  // Reserve before the first await. Otherwise two rapid clicks can both pass.
+  state = { ...state, runningOne: accountId, startedAt: Date.now() };
+  const previous = state.results.find(r => r.id === accountId);
+  let name = previous?.name || accountId;
+  function setResult(status, detail, ms = null) {
+    const row = { id: accountId, state: status, name, detail, ms, ts: Date.now() };
     const results = [...state.results];
-    const idx = results.findIndex(x => x.id === r.id);
-    if (idx >= 0) results[idx] = r; else results.push(r);
+    const idx = results.findIndex(x => x.id === accountId);
+    if (idx >= 0) results[idx] = row; else results.push(row);
     state = { ...state, results };
-  };
-  setResult({ id: accountId, state: 'running', name, detail: s('running'), ms: null, ts: Date.now() });
-  try {
-    const ms = await checkAccount(account);
-    setResult({ id: accountId, state: 'ok', name, detail: account.rootFolder.name || '', ms, ts: Date.now() });
-  } catch (error) {
-    setResult({ id: accountId, state: 'bad', name, detail: String(error.message || error).slice(0, 140), ms: null, ts: Date.now() });
   }
-  state = { ...state, runningOne: null };
+  try {
+    const account = (await readAccounts()).find(a => a.id === accountId);
+    if (!account) throw new Error(s("missing"));
+    name = account.identities?.[0]?.email || account.name || accountId;
+    const skip = skipReasonFor(account);
+    if (skip) {
+      setResult("skip", s(skip));
+    } else {
+      setResult("running", s("running"));
+      const ms = await checkAccount(account);
+      setResult("ok", account.rootFolder?.name || "", ms);
+    }
+  } catch (error) {
+    setResult("bad", errorDetail(error));
+  } finally {
+    state = { ...state, runningOne: null };
+  }
   return state;
 }
 
 async function listAccounts() {
   try {
-    const accounts = await messenger.accounts.list(false);
+    const accounts = await readAccounts();
     return accounts.map(a => {
       const skipKey = skipReasonFor(a);
       return {
         id: a.id,
-        name: (a.identities && a.identities[0] && a.identities[0].email) || a.name || a.id,
+        name: a.identities?.[0]?.email || a.name || a.id,
         hasMail: !skipKey,
         skipKey
       };
     });
   } catch (error) {
-    return [{ id: 'error', name: String(error.message || error), hasMail: false }];
+    return [{ id: 'error', name: errorDetail(error), hasMail: false }];
   }
 }
 
