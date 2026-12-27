@@ -8,7 +8,7 @@ from pathlib import Path
 import runpy
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 MODULE = runpy.run_path(str(Path(__file__).with_name('acceptance.py')))
@@ -27,14 +27,47 @@ class HarnessTests(unittest.TestCase):
 
     def test_windows_only_and_no_ambient_secrets(self):
         with patch.dict(os.environ, {'SYSTEMROOT': r'C:\Windows', 'GITHUB_TOKEN': 'fake',
-                                     'USERPROFILE': 'real', 'CNB_TOKEN': 'fake'}, clear=True):
+                                     'USERPROFILE': 'real', 'CNB_TOKEN': 'fake',
+                                     'ACTIONS_RUNTIME_TOKEN': 'fake', 'GIT_ASKPASS': 'fake',
+                                     'ACTIONS_ID_TOKEN_REQUEST_TOKEN': 'fake'}, clear=True):
             env = MODULE['client_env'](self.root)
             self.assertEqual(env['USERPROFILE'], str(self.root))
-            self.assertNotIn('GITHUB_TOKEN', env)
-            self.assertNotIn('CNB_TOKEN', env)
+            self.assertEqual(set(env).intersection(os.environ), {'SYSTEMROOT', 'USERPROFILE'})
+            self.assertNotIn('fake', env.values())
             with patch('sys.argv', ['test', '--work', str(self.root), '--build', 'fixture']):
                 with self.assertRaisesRegex(Failure, 'hosted Windows'):
                     MODULE['main']()
+
+    def test_marionette_authorization_is_only_for_the_offline_child(self):
+        with patch.dict(os.environ, {'SYSTEMROOT': r'C:\Windows'}, clear=True), \
+                patch('subprocess.CREATE_NO_WINDOW', 0, create=True), \
+                patch('subprocess.Popen', side_effect=OSError('simulated start')) as launch:
+            with self.assertRaisesRegex(OSError, 'simulated start'):
+                with MODULE['thunderbird']('thunderbird.exe', self.root / 'profile'):
+                    self.fail('a real process must never launch in this test')
+            args = launch.call_args.args[0]
+            self.assertIn('-offline', args)
+            self.assertIn('-no-remote', args)
+            self.assertNotIn('--remote-allow-system-access', args)
+            self.assertEqual(launch.call_args.kwargs['env']['MOZ_REMOTE_ALLOW_SYSTEM_ACCESS'], '1')
+            self.assertNotIn('MOZ_REMOTE_ALLOW_SYSTEM_ACCESS', os.environ)
+
+    def test_marionette_diagnostics_never_echo_client_data(self):
+        def frame(obj):
+            data = json.dumps(obj).encode()
+            return str(len(data)).encode() + b':' + data
+
+        for code, message, expected in [
+            ('unsupported operation', 'System access is required. private fixture', 'automation system access required'),
+            ('script timeout', 'private fixture', 'script timeout'),
+            ('unknown private fixture', 'raw private fixture', 'unclassified'),
+        ]:
+            error = {'error': code, 'message': message, 'stacktrace': 'private fixture'}
+            data = frame({'marionetteProtocol': 3}) + frame([1, 1, error, None])
+            client = MODULE['Marionette'](Mock(), io.BytesIO(data))
+            with self.assertRaises(Failure) as failure:
+                client.command('Marionette:SetContext', {'value': 'chrome'})
+            self.assertEqual(str(failure.exception), f'Marionette command failed: Marionette:SetContext ({expected})')
 
     def test_reviewed_matrix(self):
         self.assertEqual(set(MODULE['ADDONS']), {'doctor', 'renamer', 'assistant'})
@@ -121,8 +154,14 @@ class HarnessTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 MODULE['scenario'](self.root, 'github', 'upgrade', packages, 'fixture')
             pkg.write_bytes(b'changed')
-            with self.assertRaisesRegex(Failure, 'changed before install'):
+            with self.assertRaisesRegex(Failure, 'stage 1/2: new .*changed before install'):
                 MODULE['scenario'](self.root, 'github', 'clean', packages, 'fixture')
+
+    def test_unexpected_stage_failures_redact_diagnostics(self):
+        with self.assertRaises(Failure) as failure:
+            with MODULE['stage']('stage 2/3'):
+                raise OSError('private path and synthetic secrets')
+        self.assertEqual(str(failure.exception), 'stage 2/3 — OSError')
 
     def test_disk_evidence(self):
         data = b'reviewed'

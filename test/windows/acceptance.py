@@ -174,7 +174,18 @@ class Marionette:
         self.connection.sendall(str(len(body)).encode() + b':' + body)
         kind, serial, error, result = self.read()
         check(kind == 1 and serial == self.serial, 'unexpected Marionette response')
-        check(error is None, f'Marionette command failed: {name}')
+        if error is not None:
+            # Never copy a remote message or stack into a public Actions log.
+            allowed = ('unsupported operation', 'invalid argument', 'unknown command',
+                       'invalid session id', 'no such window', 'session not created',
+                       'javascript error', 'timeout', 'script timeout')
+            category = error.get('error') if isinstance(error, dict) else None
+            if category not in allowed:
+                category = 'unclassified'
+            elif category == 'unsupported operation' and str(error.get('message', '')).startswith(
+                    'System access is required'):
+                category = 'automation system access required'
+            raise Failure(f'Marionette command failed: {name} ({category})')
         return result
 
     def inspect(self, args):
@@ -195,10 +206,13 @@ class Marionette:
 
 def client_env(home):
     # In particular, no Actions variables or authentication helpers are inherited.
+    # Gecko 159 removed the command-line flag (Mozilla bug 2054896).
+    # Only the disposable offline child needs this for Marionette's chrome context.
     win = os.environ['SYSTEMROOT']
     env = dict(SYSTEMROOT=win, WINDIR=win, PATH=win + r'\System32;' + win,
                HOME=str(home), USERPROFILE=str(home), MOZ_HEADLESS='1', MOZ_NO_REMOTE='1',
-               MOZ_CRASHREPORTER_DISABLE='1', MOZ_DISABLE_AUTO_SAFE_MODE='1')
+               MOZ_CRASHREPORTER_DISABLE='1', MOZ_DISABLE_AUTO_SAFE_MODE='1',
+               MOZ_REMOTE_ALLOW_SYSTEM_ACCESS='1')
     for key, relative in [('APPDATA', 'roaming'), ('LOCALAPPDATA', 'local'), ('TEMP', 'tmp'), ('TMP', 'tmp')]:
         path = home / relative
         path.mkdir(exist_ok=True)
@@ -210,8 +224,7 @@ def client_env(home):
 def thunderbird(exe, profile):
     port_file = profile / 'MarionetteActivePort'
     port_file.unlink(missing_ok=True)
-    args = [exe, '-headless', '-no-remote', '-offline', '-profile', profile,
-            '-marionette', '--remote-allow-system-access']
+    args = [exe, '-headless', '-no-remote', '-offline', '-profile', profile, '-marionette']
     proc = subprocess.Popen(args, cwd=profile.parent, env=client_env(profile.parent),
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             creationflags=subprocess.CREATE_NO_WINDOW)
@@ -236,6 +249,17 @@ def thunderbird(exe, profile):
             proc.wait(timeout=20)
 
 
+@contextmanager
+def stage(label):
+    print(label, flush=True)
+    try:
+        yield
+    except Failure as error:
+        raise Failure(f'{label} — {error}') from None
+    except Exception as error:
+        raise Failure(f'{label} — {type(error).__name__}') from None
+
+
 def scenario(root, channel, mode, packages, build):
     home = root / f'{channel}-{mode}'
     profile = home / 'profile'
@@ -243,12 +267,12 @@ def scenario(root, channel, mode, packages, build):
     (profile / 'user.js').write_text('user_pref("marionette.port", 0);\n', encoding='ascii')
     phases = (['previous'] if mode == 'upgrade' else []) + ['new', 'restarted']
     with local_model() as (port, requests):
-        for phase in phases:
-            print(f'Thunderbird {channel} {mode} {phase}', flush=True)
+        for index, phase in enumerate(phases, 1):
+            label = f'Thunderbird {channel} {mode} stage {index}/{len(phases)}: {phase}'
             selected = packages['previous' if phase == 'previous' else 'current']
             opts = dict(phase=phase, mode=mode, port=port, profile=str(profile), build=build,
                         ids={key: pkg['id'] for key, pkg in selected.items()})
-            with thunderbird(root / 'core' / 'thunderbird.exe', profile) as client:
+            with stage(label), thunderbird(root / 'core' / 'thunderbird.exe', profile) as client:
                 client.inspect(dict(opts, guard=True))
                 if mode == 'upgrade' and phase == 'new':
                     registry(profile, packages['previous'])
@@ -263,7 +287,8 @@ def scenario(root, channel, mode, packages, build):
                 check(result['checks'] == sorted(selected), 'missing add-on assertions')
                 expected = [True] if 'assistant' in selected and phase != 'previous' else []
                 check(requests == expected, 'unexpected synthetic model requests')
-            registry(profile, selected)
+            with stage(label + ' after exit'):
+                registry(profile, selected)
             print(f'Confirmed {phase}: package digests, active state, synthetic checks and clean exit', flush=True)
 
 

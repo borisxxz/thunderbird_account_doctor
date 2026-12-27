@@ -13,6 +13,8 @@
 
 任务只解压 [Mozilla 官方归档](https://archive.mozilla.org/pub/thunderbird/releases/)，不启动安装器。分别检查安装包和客户端的签名、固定摘要及应用构建号，随后对临时副本中的可执行文件设置出站阻止规则。客户端以无界面离线模式运行。每份配置只使用本地合成账号和两封样本邮件，模型请求由本机回环服务应答。测试结束后清理临时目录和规则，只保留作业日志与摘要。
 
+检查本地扩展页面需要 Marionette 的应用界面上下文。依照 [Mozilla 自动化文档](https://source.firefox.dev/docs/remote/Security.html) 和[启动参数变更记录](https://bugzilla.mozilla.org/show_bug.cgi?id=2054896)，仅为临时 Thunderbird 子进程设置 `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`。不要把它写入系统环境或用户配置。Marionette 和模拟模型仅使用本机回环连接。失败日志只显示阶段和固定错误类别。
+
 - 体检插件检查本地账号跳过、未知账号错误和再次执行。
 - 更名插件检查中文标签、名称冲突保护和重启保留。
 - 邮件助手检查旧设置、应用前确认、单封移动、原标签与新标签、未选邮件及重启状态。
