@@ -41,11 +41,10 @@ test('both release recipes keep the expected update feed and filename', () => {
   }
 });
 
-test('only upstream tag pushes may run the official CNB mirror', () => {
-  const job = read('.github/workflows/release.yml').split('  sync-cnb:')[1];
-  const condition = job.match(/^    if: (.+)$/m)[1];
-  assert.equal(condition, "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')" +
-    " && github.repository == 'borisxxz/" + repo + "'");
+test('GitHub publishes both flavors without cross-site credentials or mirror writes', () => {
+  const workflow = read('.github/workflows/release.yml');
+  assert.doesNotMatch(workflow, /sync-cnb:|CNB_TOKEN|git push|git remote add cnb/);
+  assert.ok(workflow.includes('python3 test/sync-cnb.test.py'));
 });
 
 test('release writes never mirror all tags or force-update another ref', () => {
@@ -59,7 +58,10 @@ test('release writes never mirror all tags or force-update another ref', () => {
   assert.ok(workflow.includes('bash test/mirror-tag.test.sh'));
   assert.ok(workflow.includes("if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"));
   assert.ok(workflow.includes('gh release create "$tag" --verify-tag --draft'));
-  assert.ok(workflow.indexOf('release-check.py promote') < workflow.indexOf('git add -- updates-cnb.json'));
+  assert.ok(workflow.includes('python3 test/mirror-feed.test.py'));
+  const promote = mirror.indexOf('release-check.py promote');
+  assert.ok(promote >= 0 && promote < mirror.indexOf('git add -- updates-cnb.json'));
+  assert.ok(promote < mirror.indexOf('git push --no-follow-tags cnb "$github_main:refs/heads/main"'));
   assert.ok(cnbBuild.indexOf('package cnb-flavored') < cnbBuild.indexOf('type: git:release'));
   assert.ok(cnbBuild.includes('test "$CNB_BRANCH" = "v$VER"'));
 });

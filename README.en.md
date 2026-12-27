@@ -41,10 +41,22 @@ The first command runs mock tests and checks the update feeds. The optional pack
 
 Check timeouts, repeated clicks and the preservation of historical folders in a test profile.
 
-1. Choose a new version and leave the live CNB feed on the previous downloadable XPI while preparing it. Fast-forward main, verify identity, permissions, channel URLs and loading, then push only the matching `v<version>` tag for the tested GitHub main commit.
-2. GitHub validates both flavors before publishing the draft with all four attachments. Manual workflow runs only build and verify. Existing releases and tags are never overwritten.
-3. Only upstream tag pushes run `sync-cnb`. If `CNB_TOKEN` is missing, the mirror job fails and the GitHub release stays published. Restore the secret and rerun only the failed job, or follow the next step for manual recovery. The workflow fast-forwards CNB main and adds only this tag. It advances both copies of the feed after the CNB download matches the staged XPI contents. Review any divergence before continuing.
-4. For manual recovery, confirm both sites point to the tested commit, then push this tag only where missing. Download the GitHub release’s `*-cnb.xpi` to a temporary directory, run `python test/release-check.py promote <path>` and inspect the change to `updates-cnb.json`. Fast-forward both sites to the same feed commit. Investigate mismatched packages before continuing. Check both links in isolated profiles.
+### Publish on GitHub and sync CNB locally
+
+1. Leave `updates-cnb.json` on the previous downloadable version while preparing the release. Set `transition` in `test/update-channel.test.mjs` to the previous version and the new one. Verify the extension ID, permissions and both update URLs in an isolated profile. Fast-forward GitHub `main` to the release commit and push only the new annotated `v<version>` tag for that commit.
+2. GitHub Actions uploads the ZIP, both XPI files and `updates.json` to a draft before publishing it. Manual runs only build and check. GitHub Actions does not need CNB credentials or push to CNB.
+3. Once the GitHub release is public, run these commands from the root of your reviewed local repository. Replace `vX.Y.Z` with the new tag. Use Python 3, Git and Bash. On Windows, run this in PowerShell with Git for Windows installed. The script uses its bundled `bin/bash.exe` and does not require WSL. Git uses your existing HTTPS access to both hosts. Keep credentials out of the command line and repository.
+
+```bash
+python test/sync-cnb.py vX.Y.Z
+python test/sync-cnb.py vX.Y.Z --apply
+```
+
+The first command checks the annotated GitHub tag, sizes and SHA-256 digests of all four assets, package contents against Git, and the latest GitHub feed. The second repeats these checks, then uses a temporary repository to fast-forward CNB `main` and add only this tag. Once the CNB build matches the GitHub-hosted CNB package, the command publishes one feed commit to GitHub and then CNB. It checks both branches, tags, feeds and downloads. Your working tree stays unchanged. Pull the new `main` after completion.
+
+**Feed commit identity** comes from the `GIT_AUTHOR_*` and `GIT_COMMITTER_*` environment variables and the project's effective Git name and email. If no identity is configured, the command uses `Account Doctor Mirror <account-doctor-mirror@localhost>` for that commit only. It leaves project and global settings unchanged. Incomplete identities stop the first push. Reusing an existing commit needs no identity.
+
+**After an interruption**, check that the release assets are still available and rerun the same `--apply` command. If GitHub already has a feed commit, it must be a direct, single-parent child of the tag with only the byte-for-byte verified feed change. CNB must have the same tag object and its `main` must point to the tag commit or the feed commit. A retry reuses the original commit and skips a completed push. Investigate later commits, divergence or mismatched contents before proceeding. Preserve existing tags.
 
 ## Compatibility
 
