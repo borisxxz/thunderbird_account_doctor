@@ -1,0 +1,51 @@
+name: Windows Thunderbird acceptance
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Add-ons to exercise
+        type: choice
+        default: all
+        options: [all, doctor, renamer, assistant]
+      channel:
+        description: Published update channels
+        type: choice
+        default: both
+        options: [both, github, cnb]
+      scenario:
+        description: Permanent XPI installation
+        type: choice
+        default: both
+        options: [both, clean, upgrade]
+      client:
+        description: Official Thunderbird for Windows x64 (en-US)
+        type: choice
+        default: '153.9.0esr'
+        options: ['153.9.0esr', '162.0']
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'borisxxz/thunderbird_account_doctor' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /test/windows/
+      - name: Test the harness with synthetic data
+        run: python -I -B ./test/windows/test_acceptance.py
+      - name: Verify public packages, install, upgrade and restart offline
+        shell: pwsh
+        env:
+          HOST_TYPE: ${{ runner.environment }}
+          ADDON_TARGET: ${{ inputs.target }}
+          ADDON_CHANNEL: ${{ inputs.channel }}
+          TEST_SCENARIO: ${{ inputs.scenario }}
+          CLIENT_VERSION: ${{ inputs.client }}
+        run: ./test/windows/run.ps1
