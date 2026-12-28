@@ -11,6 +11,20 @@
 
 一次运行只使用一台 GitHub 托管 Windows x64 临时主机。默认四份全新配置共启动客户端十次。新装先永久安装当前版本，再重启验证。升级先安装上一版本，退出后重新打开并复核旧包，使用同一扩展 ID 安装新包，再次重启验证。任务从两个公开更新源核对当前版本和链接，使用下载的 XPI 进行文件升级。它不测试定时轮询、真实邮箱、外部模型或人工桌面操作。
 
+## 已通过的发布包
+
+验收脚本提交 [`4d70d040`](https://github.com/borisxxz/thunderbird_account_doctor/commit/4d70d040efaf9719c77daf4027b2c62732f24355) 在 [153.9.0 ESR](https://github.com/borisxxz/thunderbird_account_doctor/actions/runs/52124615047) 和 [162.0](https://github.com/borisxxz/thunderbird_account_doctor/actions/runs/52124504966) 上均完成了四个场景。两次运行都选择了全部插件、两个渠道和两种安装方式。下表为这两次运行的版本记录。
+
+| 插件 | 升级起点 | 新装及升级终点 |
+| --- | --- | --- |
+| 账号体检 | 0.0.10 | 0.0.11 |
+| 账号更名 | 0.0.5 | 0.0.6 |
+| 邮件助手 | 0.0.28 | 0.0.29 |
+
+公开更新清单由验收脚本在启动前读取。另一次 Linux ESR 测试在隔离网络用本机 HTTPS 服务回放清单，显式触发客户端后台检查。两个测试都没有等待客户端按计划从公网获取更新。下一轮应分别记录两个渠道的定时检查和重启结果。插件各自的真实服务测试见对应仓库的维护说明。
+
+## 执行方式与边界
+
 任务只解压 [Mozilla 官方归档](https://archive.mozilla.org/pub/thunderbird/releases/)，不启动安装器。分别检查安装包和客户端的签名、固定摘要及应用构建号，随后对临时副本中的可执行文件设置出站阻止规则。客户端以无界面离线模式运行。每份配置只使用本地合成账号和两封样本邮件，模型请求由本机回环服务应答。测试结束后清理临时目录和规则，只保留作业日志与摘要。
 
 检查本地扩展页面需要 Marionette 的应用界面上下文。依照 [Mozilla 自动化文档](https://source.firefox.dev/docs/remote/Security.html) 和[启动参数变更记录](https://bugzilla.mozilla.org/show_bug.cgi?id=2054896)，仅为临时 Thunderbird 子进程设置 `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`。不要把它写入系统环境或用户配置。Marionette 和模拟模型仅使用本机回环连接。失败日志只显示阶段和固定错误类别。
