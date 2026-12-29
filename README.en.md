@@ -19,6 +19,7 @@ English | **[中文](./README.md)**
 
 Version 0.0.11 restores error details from Thunderbird. If a probe fails or times out, the results show the status code or timeout message.
 
+- The development version shows account list errors in red with their cause and excludes them from failed connection counts. If the list fails to load on opening the popup, it retries the list while idle without probing mailboxes. After a failed **Check all accounts**, retry all or one account once the list loads. This fix is pending release after 0.0.11.
 - IMAP still uses Thunderbird’s inbox sync, which can update local caches. POP3 checks login without fetching messages. Other protocols and local accounts are skipped.
 - In the development version, a missing IMAP inbox fails the check and leaves the account root untouched. This guard is pending release after 0.0.11.
 - The add-on never sends test messages or deletes folders, including names with the old .doctor-probe- prefix. The manifest requests only accountsRead. The experimental API still has access to Thunderbird internals.

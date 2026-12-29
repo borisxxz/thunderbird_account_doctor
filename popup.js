@@ -8,6 +8,7 @@ const STRINGS = {
     hint: "IMAP syncs the inbox using your mail settings. POP3 checks login only. The add-on does not delete folders or send test mail. Checks run only on request.",
     ok: "Connected",
     bad: "Failed",
+    listFailed: "Could not list accounts",
     done: "{ok} connected, {bad} failed.",
     lastRun: "Last check: {ago}",
     justNow: "just now",
@@ -26,6 +27,7 @@ const STRINGS = {
     hint: "IMAP 按现有设置同步收件箱，POP3 只验证登录。插件不删除文件夹，也不发送测试邮件。仅在你点击时检测。",
     ok: "连接正常",
     bad: "连接失败",
+    listFailed: "读取账户列表失败",
     done: "{ok} 个正常，{bad} 个失败。",
     lastRun: "上次检测：{ago}",
     justNow: "刚刚",
@@ -105,7 +107,15 @@ function makeRow({ dot, name, detail, ms, id, busy }) {
   return row;
 }
 
+function renderListError(error) {
+  const dot = document.createElement("span");
+  dot.className = "dot bad";
+  const detail = error.ts ? `${error.name} · ${agoLabel(error.ts)}` : error.name;
+  return makeRow({ dot, name: s("listFailed"), detail });
+}
+
 function renderResultRow(r, busy) {
+  if (r.id === "error") return renderListError(r);
   const dot = document.createElement("span");
   dot.className = "dot" + (r.state === "ok" ? " ok" : r.state === "bad" ? " bad" : "");
   const label = r.state === "ok" ? s("ok") : r.state === "bad" ? s("bad") : r.state === "running" ? s("running") : r.detail;
@@ -116,7 +126,7 @@ function renderResultRow(r, busy) {
     name: r.name,
     detail,
     ms: r.state === "ok" ? r.ms : null,
-    id: r.state === "skip" || r.id === "error" ? null : r.id,
+    id: r.state === "skip" ? null : r.id,
     busy: busy || r.state === "running"
   });
 }
@@ -135,6 +145,8 @@ function render(state) {
       const r = byId.get(a.id);
       if (r) {
         list.appendChild(renderResultRow(r, busy));
+      } else if (a.id === "error") {
+        list.appendChild(renderListError(a));
       } else {
         list.appendChild(makeRow({
           dot: null,
@@ -163,7 +175,7 @@ function render(state) {
 
   if (!busy && state.results.length) {
     const ok = state.results.filter(r => r.state === "ok").length;
-    const bad = state.results.filter(r => r.state === "bad").length;
+    const bad = state.results.filter(r => r.id !== "error" && r.state === "bad").length;
     if (ok + bad > 0) {
       const foot = document.createElement("p");
       foot.className = "hint";
