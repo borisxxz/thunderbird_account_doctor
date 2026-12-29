@@ -60,7 +60,8 @@ var SyncProbe = class extends ExtensionCommon.ExtensionAPI {
               if (server.type === "imap") {
                 const root = server.rootMsgFolder;
                 if (!root) throw new ExtensionError(`Account has no root folder: ${accountKey}`);
-                const inbox = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox) || root;
+                const inbox = root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+                if (!inbox) throw new ExtensionError("IMAP account has no inbox");
                 inbox.QueryInterface(Ci.nsIMsgImapMailFolder).updateFolderWithListener(null, listener);
               } else {
                 // Older interfaces expect a nullable nsIMsgWindow, newer

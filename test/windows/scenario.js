@@ -184,7 +184,7 @@ async function run() {
         expect(batch.phase === "reviewing" && batch.ok === 1 && !batch.fail);
         expect(batch.reviewItems[0].tags[0] === "qa_follow" && !(await list(archive)).length);
         expect(!(await api.messages.get(first.id)).tags.includes("qa_follow"));
-        const done = await send("ea.batch.apply", {items: [
+        const done = await send("ea.batch.apply", {batchId: batch.batchId, items: [
           {n: 1, id: first.id, subject: first.subject, tags: ["qa_follow"]}
         ]});
         expect(done.phase === "done" && done.ok === 1 && done.moved === 1 && !done.fail);

@@ -102,6 +102,24 @@ test('IMAP account uses QueryInterface(nsIMsgImapMailFolder).updateFolderWithLis
   assert.equal(isTimerCanceled(), true);
 });
 
+test('an IMAP account without an Inbox never syncs the account root', async () => {
+  let rootSyncs = 0;
+  const rootMsgFolder = {
+    getFolderWithFlags(flag) { assert.equal(flag, 0x1000); return null; },
+    QueryInterface() { return this; },
+    updateFolderWithListener(_win, listener) {
+      rootSyncs++;
+      listener.OnStopRunningUrl(null, 0);
+    }
+  };
+  const { api, isTimerCanceled } = loadApi({
+    account: { incomingServer: { type: 'imap', rootMsgFolder } },
+  });
+  await assert.rejects(api.syncInbox('account'), err => err instanceof ExtensionError && /no inbox/i.test(err.message));
+  assert.equal(rootSyncs, 0);
+  assert.equal(isTimerCanceled(), true);
+});
+
 test('POP3 verifies login without downloading messages and formats signed nsresult as unsigned hex', async () => {
   let calledPop = false;
   const { api, isTimerCanceled } = loadApi({

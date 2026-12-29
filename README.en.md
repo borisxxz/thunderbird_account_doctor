@@ -20,6 +20,7 @@ English | **[中文](./README.md)**
 Version 0.0.11 restores error details from Thunderbird. If a probe fails or times out, the results show the status code or timeout message.
 
 - IMAP still uses Thunderbird’s inbox sync, which can update local caches. POP3 checks login without fetching messages. Other protocols and local accounts are skipped.
+- In the development version, a missing IMAP inbox fails the check and leaves the account root untouched. This guard is pending release after 0.0.11.
 - The add-on never sends test messages or deletes folders, including names with the old .doctor-probe- prefix. The manifest requests only accountsRead. The experimental API still has access to Thunderbird internals.
 - Listing accounts times out after 10 seconds. The native probe has a 20-second timer and the background bridge has a 25-second deadline. Late replies cannot replace newer results. The underlying connection may continue after a timeout. Repeated clicks do not start concurrent probes.
 - If listing accounts fails, retry an individual account. Once the list is readable and the account is found, the old list error clears while other account results remain.
