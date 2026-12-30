@@ -19,6 +19,8 @@ English | **[中文](./README.md)**
 
 The counters show the latest completed check per account in this session. Pending checks, unchecked accounts and account list errors are excluded. Use Tab to select a check and Enter to run it. The panel refreshes existing results without starting probes. If the background stops responding, checks are disabled and the last visible results stay in place. Verify the outcome before retrying.
 
+The panel checks the account list when reopened and after checks finish. Once the list loads, removed accounts disappear from the panel and totals. Changes to the displayed email, name or check eligibility invalidate the old result. Starting a retry immediately excludes the previous result for that account while keeping other results visible.
+
 Run `node --test test/*.test.mjs` and `python test/package-check.py` from the repository root for local checks. The release interruption fixture `python3 test/mirror-feed.test.py` assumes Linux paths, Bash and Git hooks. Run that fixture in WSL on Windows. The actual sync command still works in PowerShell.
 
 ## How it works

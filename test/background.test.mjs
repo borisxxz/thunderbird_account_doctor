@@ -174,3 +174,17 @@ test('repeated single-account list failures stay separate from actual probes and
     [['b', 'ok'], ['a', 'ok']]);
   assert.deepEqual(app.calls, ['a', 'b', 'a']);
 });
+
+test('a retry stops counting the previous connection while the account list is pending', async () => {
+  let release, delay = false;
+  const app = sandbox({ list: () => delay ? new Promise(resolve => { release = resolve; }) : [main, other] });
+  await app.send('run');
+  delay = true;
+  const retry = app.send('runOne', 'a');
+  const pending = await app.send('status');
+  assert.equal(pending.runningOne, 'a');
+  assert.deepEqual(Array.from(pending.results, row => [row.id, row.state]), [['b', 'ok']]);
+  release([main, other]);
+  assert.equal((await retry).results.length, 2);
+  assert.deepEqual(app.calls, ['a', 'b', 'a']);
+});

@@ -72,7 +72,20 @@ function agoLabel(ts) {
   return s("minutesAgo", { n: min });
 }
 
-let accountList = null; // cached accounts for the empty state
+let accountList = null;
+let refreshRoster = false;
+
+function currentResults(state) {
+  // A full run builds a new list from scratch. A failed lookup cannot prove
+  // deletion, so leave actual probe results visible alongside its warning.
+  if (state.running || accountList[0]?.id === "error") return state.results;
+  const roster = new Map(accountList.map(a => [a.id, a]));
+  return state.results.filter(row => {
+    if (row.id === "error") return true;
+    const account = roster.get(row.id);
+    return account && account.name === row.name && account.hasMail === (row.state !== "skip");
+  });
+}
 
 function makeRow({ dot, name, detail, ms, id, busy, checking }) {
   const row = document.createElement("div");
@@ -155,10 +168,12 @@ function render(state) {
       } else if (a.id === "error") {
         list.appendChild(renderListError(a));
       } else {
+        const checking = state.runningOne === a.id;
         list.appendChild(makeRow({
-          dot: Object.assign(document.createElement("span"), { className: "dot" }),
+          checking,
+          dot: Object.assign(document.createElement("span"), { className: checking ? "dot running" : "dot" }),
           name: a.name,
-          detail: a.hasMail ? s("unchecked") : s(a.skipKey || "skipped"),
+          detail: checking ? s("running") : a.hasMail ? s("unchecked") : s(a.skipKey || "skipped"),
           ms: null,
           id: a.hasMail ? a.id : null,
           busy
@@ -231,16 +246,21 @@ async function refresh() {
   }
   if (ticket !== generation) return;
   const busy = Boolean(state.running || state.runningOne);
-  if (!accountList || (!busy && accountList[0]?.id === "error")) {
+  if (busy) refreshRoster = true;
+  // A failed check already waited for account discovery. Show its error
+  // immediately instead of blocking the panel on a second 10s timeout.
+  const listFailed = state.results.some(row => row.id === "error");
+  if (!accountList || (!busy && ((!listFailed && refreshRoster) || accountList[0]?.id === "error"))) {
     let accounts;
     try { accounts = await send({ type: "doctor.accounts" }); } catch { /* retry while idle */ }
     if (ticket !== generation) return;
+    refreshRoster = busy;
     accountList = Array.isArray(accounts) ? accounts : [{ id: "error", name: s("unavailable") }];
   }
   setNotice(requestError);
   $("run").disabled = busy || pending;
   $("run").textContent = state.running ? s("running") : s("run");
-  render({ ...state, running: busy || pending });
+  render({ ...state, results: currentResults(state), running: busy || pending });
   scheduleRefresh(busy || pending ? 800 : 10000);
 }
 
@@ -264,6 +284,7 @@ async function requestCheck(id) {
     requestError = s("submissionFailed");
   } finally {
     pending = false;
+    refreshRoster = true;
     clearTimeout(pollTimer);
     await refresh();
     if (document.hasFocus() && document.activeElement === document.body && !$("run").disabled) {

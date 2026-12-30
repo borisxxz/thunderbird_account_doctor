@@ -110,8 +110,10 @@ async function run() {
 async function runOne(accountId) {
   if (!accountId || state.running || state.runningOne) return state;
   // Reserve before the first await. Otherwise two rapid clicks can both pass.
-  state = { ...state, runningOne: accountId, startedAt: Date.now() };
   const previous = state.results.find(r => r.id === accountId);
+  // Account discovery can take up to 10s. Retire the old outcome immediately.
+  state = { ...state, runningOne: accountId, startedAt: Date.now(),
+    results: state.results.filter(row => row.id !== accountId) };
   let name = previous?.name || accountId;
   function setResult(status, detail, ms = null) {
     const row = { id: accountId, state: status, name, detail, ms, ts: Date.now() };
