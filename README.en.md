@@ -50,12 +50,18 @@ python test/package-check.py
 
 The first command runs mock tests and checks the update feeds. The optional packaging check needs Python 3 and npx. It downloads web-ext 8 on the first run, builds both flavors in temporary directories and verifies their names, contents, CRC, update URLs, ID and version. It does not install an add-on or access mail.
 
+### Check the public update feeds
+
+Once both sites have published the release, run `python -I -B test/public-updates.py` from the repository root. The script connects directly over HTTPS and checks the feeds, download links, XPI versions, IDs, permissions and update URLs in a temporary directory. It checks each channel's SHA-256 against `doctor.current` in the [acceptance data](test/windows/addons.json), compares runtime files across all three XPIs and verifies that each ZIP matches its channel's XPI byte for byte. It needs no token and never starts Thunderbird. The check fails if the local manifest, CNB feed or acceptance data is out of sync.
+
+Both checks on 2026-12-30 passed for version 0.0.11. GitHub and CNB built their CNB packages separately. The archive timestamps and hashes differed, but all 13 entries had identical contents.
+
 ### Verified coverage and remaining checks
 
 On Windows x64, [Thunderbird 153.9.0 ESR](https://github.com/borisxxz/thunderbird_account_doctor/actions/runs/52124615047) and [162.0](https://github.com/borisxxz/thunderbird_account_doctor/actions/runs/52124504966) passed fresh installation of 0.0.11, in-place file upgrades from 0.0.10 and restarts on both channels. A synthetic local account exercised skipping, missing-account errors and recovery. Select `target=doctor` in the [shared acceptance workflow](test/windows/README.md) to repeat these checks.
 
 - **Live protocols remain untested.** Use a separate profile with authorized test mailboxes to check IMAP inbox sync, POP3 login, an offline timeout and a single-account retry after reconnection. Compare local message counts and folders before and after. Confirm POP3 fetched no mail and old probe folders remain intact. IMAP may update the local cache.
-- **Public automatic updates remain untested.** Permanently install the previous XPI in a separate account-free profile for each channel. Enable automatic updates and wait for the scheduled check. Record the source, time, version and enabled state after restart. Record manual checks and file upgrades separately.
+- **Scheduled client updates remain untested.** Permanently install the previous XPI in a separate account-free profile for each channel. Enable automatic updates and wait for the scheduled check. Record the source, time, version and enabled state after restart. Record manual checks and file upgrades separately.
 - **Next release.** Both sites already serve the verified 0.0.11 packages and feeds. The local sync tool passed offline recovery tests. Verify its first live write during the next authorized release.
 
 ### Publish on GitHub and sync CNB locally
