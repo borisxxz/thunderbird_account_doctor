@@ -59,6 +59,10 @@ function errorDetail(error) {
   return String(error?.message || error).slice(0, 140);
 }
 
+function listFailure(error) {
+  return { id: 'error', state: 'bad', name: errorDetail(error), detail: '', ms: null, ts: Date.now() };
+}
+
 function skipReasonFor(account) {
   if (account.type === 'none') return 'skippedLocal';
   if (account.type !== 'imap' && account.type !== 'pop3') return 'unsupported';
@@ -74,7 +78,7 @@ async function run() {
   try {
     accounts = await readAccounts();
   } catch (error) {
-    state = { running: false, runningOne: null, startedAt: Date.now(), results: [{ id: 'error', state: 'bad', name: errorDetail(error), detail: '', ms: null, ts: Date.now() }] };
+    state = { running: false, runningOne: null, startedAt: Date.now(), results: [listFailure(error)] };
     return state;
   }
 
@@ -116,8 +120,18 @@ async function runOne(accountId) {
     if (idx >= 0) results[idx] = row; else results.push(row);
     state = { ...state, results };
   }
+  let accounts;
   try {
-    const account = (await readAccounts()).find(a => a.id === accountId);
+    accounts = await readAccounts();
+  } catch (error) {
+    // No probe ran. Replace the stale result for this account and any older
+    // list error, without reclassifying other accounts or counting a failure.
+    const results = state.results.filter(row => row.id !== accountId && row.id !== 'error');
+    state = { ...state, runningOne: null, results: [...results, listFailure(error)] };
+    return state;
+  }
+  try {
+    const account = accounts.find(a => a.id === accountId);
     if (!account) throw new Error(s("missing"));
     // The account list is readable again. Keep actual probe results, but do
     // not count the old list failure as another failed account in the popup.

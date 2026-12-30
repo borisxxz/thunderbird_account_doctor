@@ -80,6 +80,8 @@ test('a hung accounts API cannot lock full or single-account checks', async () =
     } else {
       assert.equal(result.running, false);
       assert.equal(result.runningOne, null);
+      assert.equal(result.results.length, 1);
+      assert.equal(result.results[0].id, 'error');
       assert.equal(result.results[0].state, 'bad');
     }
     assert.equal(app.timers.size, 0);
@@ -149,4 +151,26 @@ test('a successful individual retry clears the previous account-list error', asy
   assert.deepEqual(Array.from(recovered.results, row => [row.id, row.state]),
     [['a', 'ok'], ['b', 'ok']]);
   assert.deepEqual(app.calls, ['a', 'b']);
+});
+
+test('repeated single-account list failures stay separate from actual probes and recover', async () => {
+  let failure = '';
+  const app = sandbox({ list: async () => {
+    if (failure) throw new Error(failure);
+    return [main, other];
+  } });
+  const original = await app.send('run');
+  for (failure of ['list failed', 'second failure']) {
+    const result = await app.send('runOne', 'a');
+    assert.equal(result.runningOne, null);
+    assert.equal(result.results.length, 2);
+    assert.equal(result.results.find(row => row.id === 'b'), original.results[1]);
+    assert.equal(result.results.find(row => row.id === 'error')?.name, failure);
+    assert.deepEqual(app.calls, ['a', 'b']);
+  }
+  failure = '';
+  const recovered = await app.send('runOne', 'a');
+  assert.deepEqual(Array.from(recovered.results, row => [row.id, row.state]),
+    [['b', 'ok'], ['a', 'ok']]);
+  assert.deepEqual(app.calls, ['a', 'b', 'a']);
 });
