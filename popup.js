@@ -9,11 +9,15 @@ const STRINGS = {
     ok: "Connected",
     bad: "Failed",
     listFailed: "Could not list accounts",
-    done: "{ok} connected, {bad} failed.",
+    skipLabel: "Skipped",
+    noChecks: "No checks yet",
+    unavailable: "Check status unavailable. Reopen this panel or try again.",
+    submissionFailed: "Could not confirm the check. Verify the result before retrying.",
+    checkName: "Check {name}",
     lastRun: "Last check: {ago}",
     justNow: "just now",
     minutesAgo: "{n} min ago",
-    never: "No results yet — click the button above to run a check.",
+    never: "No accounts found.",
     unchecked: "Not checked yet",
     skipped: "Skipped (no mail folders)",
     skippedLocal: "Skipped (local account)",
@@ -28,11 +32,15 @@ const STRINGS = {
     ok: "连接正常",
     bad: "连接失败",
     listFailed: "读取账户列表失败",
-    done: "{ok} 个正常，{bad} 个失败。",
+    skipLabel: "已跳过",
+    noChecks: "尚未检测",
+    unavailable: "暂时无法读取检测状态，请重新打开面板或稍后重试。",
+    submissionFailed: "未能确认检测是否完成，请核对结果后再试。",
+    checkName: "检测 {name}",
     lastRun: "上次检测：{ago}",
     justNow: "刚刚",
     minutesAgo: "{n} 分钟前",
-    never: "还没有检测结果——点击上方按钮开始检测。",
+    never: "未找到账户。",
     unchecked: "未检测",
     skipped: "跳过（无邮件文件夹）",
     skippedLocal: "跳过（本地账户）",
@@ -43,7 +51,7 @@ const STRINGS = {
 const lang = (navigator.language || "en").startsWith("zh") ? "zh-CN" : "en";
 const s = (key, params) => {
   let text = STRINGS[lang][key] ?? STRINGS.en[key] ?? key;
-  if (params) for (const [k, v] of Object.entries(params)) text = text.replaceAll(`{${k}}`, String(v));
+  if (params) for (const [k, v] of Object.entries(params)) text = text.replaceAll(`{${k}}`, () => String(v));
   return text;
 };
 
@@ -54,9 +62,11 @@ document.documentElement.lang = lang === "zh-CN" ? "zh-CN" : "en";
 $("title").textContent = s("title");
 $("run").textContent = s("run");
 $("hint").textContent = s("hint");
+$("okLabel").textContent = s("ok");
+$("badLabel").textContent = s("bad");
+$("skipLabel").textContent = s("skipLabel");
 
 function agoLabel(ts) {
-  if (!ts) return s("never");
   const min = Math.floor((Date.now() - ts) / 60000);
   if (min < 1) return s("justNow");
   return s("minutesAgo", { n: min });
@@ -64,10 +74,10 @@ function agoLabel(ts) {
 
 let accountList = null; // cached accounts for the empty state
 
-function makeRow({ dot, name, detail, ms, id, busy }) {
+function makeRow({ dot, name, detail, ms, id, busy, checking }) {
   const row = document.createElement("div");
   row.className = "row";
-  if (dot) row.appendChild(dot);
+  row.appendChild(dot);
 
   const main = document.createElement("div");
   main.className = "main";
@@ -85,23 +95,18 @@ function makeRow({ dot, name, detail, ms, id, busy }) {
   if (ms != null) {
     const msEl = document.createElement("span");
     msEl.className = "ms";
-    msEl.textContent = ms + "ms";
-    row.appendChild(msEl);
+    msEl.textContent = ` ${ms} ms`;
+    detailEl.appendChild(msEl);
   }
   if (id && id !== "error") {
     const btn = document.createElement("button");
     btn.className = "one";
     btn.type = "button";
-    btn.textContent = busy ? s("running") : s("checkOne");
+    btn.textContent = checking ? s("running") : s("checkOne");
+    btn.dataset.account = id;
+    btn.setAttribute("aria-label", s("checkName", { name }));
     btn.disabled = Boolean(busy);
-    btn.addEventListener("click", async () => {
-      btn.disabled = true;
-      btn.textContent = s("running");
-      $("run").disabled = true;
-      scheduleRefresh(150);
-      try { await send({ type: "doctor.runOne", accountId: id }); } catch { /* ignore */ }
-      refresh();
-    });
+    btn.addEventListener("click", () => requestCheck(id));
     row.appendChild(btn);
   }
   return row;
@@ -117,9 +122,9 @@ function renderListError(error) {
 function renderResultRow(r, busy) {
   if (r.id === "error") return renderListError(r);
   const dot = document.createElement("span");
-  dot.className = "dot" + (r.state === "ok" ? " ok" : r.state === "bad" ? " bad" : "");
-  const label = r.state === "ok" ? s("ok") : r.state === "bad" ? s("bad") : r.state === "running" ? s("running") : r.detail;
-  let detail = r.state === "skip" ? r.detail : `${label}${r.detail && r.state === "bad" ? " · " + r.detail : ""}`;
+  dot.className = `dot ${r.state}`;
+  let detail = r.state === "skip" ? r.detail : s(r.state);
+  if (r.state === "bad" && r.detail) detail += ` · ${r.detail}`;
   if (r.ts && r.state !== "running") detail += ` · ${agoLabel(r.ts)}`;
   return makeRow({
     dot,
@@ -127,12 +132,14 @@ function renderResultRow(r, busy) {
     detail,
     ms: r.state === "ok" ? r.ms : null,
     id: r.state === "skip" ? null : r.id,
+    checking: r.state === "running",
     busy: busy || r.state === "running"
   });
 }
 
 function render(state) {
   const list = $("list");
+  const focusedId = document.activeElement?.dataset?.account;
   list.replaceChildren();
 
   const busy = Boolean(state.running || state.runningOne);
@@ -149,7 +156,7 @@ function render(state) {
         list.appendChild(renderListError(a));
       } else {
         list.appendChild(makeRow({
-          dot: null,
+          dot: Object.assign(document.createElement("span"), { className: "dot" }),
           name: a.name,
           detail: a.hasMail ? s("unchecked") : s(a.skipKey || "skipped"),
           ms: null,
@@ -167,25 +174,40 @@ function render(state) {
     }
   } else {
     const empty = document.createElement("p");
-    empty.className = "hint";
-    empty.textContent = s("never");
+    empty.className = "empty";
+    empty.textContent = s(busy ? "running" : "never");
     list.appendChild(empty);
-    return;
   }
 
-  if (!busy && state.results.length) {
-    const ok = state.results.filter(r => r.state === "ok").length;
-    const bad = state.results.filter(r => r.id !== "error" && r.state === "bad").length;
-    if (ok + bad > 0) {
-      const foot = document.createElement("p");
-      foot.className = "hint";
-      foot.textContent = s("done", { ok, bad });
-      list.appendChild(foot);
-    }
+  // Count only completed results. List errors are not failed mailboxes.
+  const counts = { ok: 0, bad: 0, skip: 0 };
+  let latest = 0;
+  for (const result of state.results) {
+    if (result.id === "error" || !Object.hasOwn(counts, result.state)) continue;
+    counts[result.state]++;
+    latest = Math.max(latest, result.ts || 0);
   }
+  for (const [id, count] of [["connected", counts.ok], ["failed", counts.bad], ["skipped", counts.skip]]) {
+    // Avoid announcing unchanged totals on every poll.
+    if ($(id).textContent !== String(count)) $(id).textContent = String(count);
+  }
+  $("last").textContent = busy ? s("running") : latest ? s("lastRun", { ago: agoLabel(latest) }) : s("noChecks");
+  if (focusedId) focusAccount(focusedId);
+}
+
+function focusAccount(id) {
+  const button = [...$("list").querySelectorAll("button.one")].find(b => b.dataset.account === id);
+  (button || $("run")).focus({ preventScroll: true });
 }
 
 let pollTimer = null;
+let generation = 0;
+let pending = false;
+let requestError = "";
+
+function setNotice(message) {
+  if ($("notice").textContent !== message) $("notice").textContent = message;
+}
 
 function scheduleRefresh(delayMs) {
   clearTimeout(pollTimer);
@@ -193,28 +215,63 @@ function scheduleRefresh(delayMs) {
 }
 
 async function refresh() {
-  let state = { running: false, runningOne: null, startedAt: 0, results: [] };
+  const ticket = ++generation;
+  let state;
   try {
-    state = await send({ type: "doctor.status" }) || state;
-  } catch { /* background not ready */ }
-  if (!accountList || (!state.running && !state.runningOne && accountList[0]?.id === "error")) {
-    try { accountList = await send({ type: "doctor.accounts" }); } catch { accountList = null; }
+    state = await send({ type: "doctor.status" });
+    if (!Array.isArray(state?.results)) throw new Error();
+  } catch {
+    if (ticket !== generation) return;
+    // Preserve the last known results until the background answers again.
+    setNotice(s("unavailable"));
+    $("run").disabled = true;
+    for (const btn of $("list").querySelectorAll("button.one")) btn.disabled = true;
+    scheduleRefresh(2000);
+    return;
   }
-
-  render(state);
+  if (ticket !== generation) return;
   const busy = Boolean(state.running || state.runningOne);
-  $("run").disabled = busy;
+  if (!accountList || (!busy && accountList[0]?.id === "error")) {
+    let accounts;
+    try { accounts = await send({ type: "doctor.accounts" }); } catch { /* retry while idle */ }
+    if (ticket !== generation) return;
+    accountList = Array.isArray(accounts) ? accounts : [{ id: "error", name: s("unavailable") }];
+  }
+  setNotice(requestError);
+  $("run").disabled = busy || pending;
   $("run").textContent = state.running ? s("running") : s("run");
-
-  scheduleRefresh(busy ? 800 : 10000);
+  render({ ...state, running: busy || pending });
+  scheduleRefresh(busy || pending ? 800 : 10000);
 }
 
-$("run").addEventListener("click", async () => {
+async function requestCheck(id) {
+  if (pending || $("run").disabled) return;
+  pending = true;
+  generation++;
+  requestError = "";
+  setNotice("");
   $("run").disabled = true;
-  $("run").textContent = s("running");
+  if (!id) $("run").textContent = s("running");
+  for (const btn of $("list").querySelectorAll("button.one")) {
+    btn.disabled = true;
+    if (id === btn.dataset.account) btn.textContent = s("running");
+  }
   scheduleRefresh(150);
-  try { await send({ type: "doctor.run" }); } catch { /* ignore */ }
-  refresh();
-});
+  try {
+    const reply = await send(id ? { type: "doctor.runOne", accountId: id } : { type: "doctor.run" });
+    if (!Array.isArray(reply?.results)) requestError = s("submissionFailed");
+  } catch {
+    requestError = s("submissionFailed");
+  } finally {
+    pending = false;
+    clearTimeout(pollTimer);
+    await refresh();
+    if (document.hasFocus() && document.activeElement === document.body && !$("run").disabled) {
+      if (id) focusAccount(id); else $("run").focus({ preventScroll: true });
+    }
+  }
+}
+
+$("run").addEventListener("click", () => requestCheck());
 
 refresh();

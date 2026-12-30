@@ -62,6 +62,7 @@ def test(tmp):
     manifest = tool["MANIFEST"]
     tool["GECKO"]["update_url"] = tool["CNB"]
     files = set(manifest["icons"].values()) | set(manifest["background"].get("scripts", []))
+    files.update([manifest["browser_action"]["default_popup"], "popup.js"])
     if "page" in manifest["background"]:
         files.update([manifest["background"]["page"], "background-bundle.js"])
     for api in manifest.get("experiment_apis", {}).values():
@@ -72,6 +73,18 @@ def test(tmp):
             archive.writestr("manifest.json", json.dumps(manifest))
             for name in sorted(files):
                 archive.writestr(name, payload)
+
+    # Both channels could agree and still omit the UI or include a local file.
+    for name in ("popup.html", "popup.js", "private.txt"):
+        files.symmetric_difference_update({name})
+        package(reference, "fixture")
+        try:
+            tool["verify"](reference.read_bytes(), "cnb")
+        except ValueError as exc:
+            assert "extension entries" in str(exc), exc
+        else:
+            raise AssertionError(f"accepted wrong XPI contents: {name}")
+        files.symmetric_difference_update({name})
 
     package(reference, "fixture")
     served = tmp / "served.xpi"

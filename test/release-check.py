@@ -38,14 +38,15 @@ def verify(data, channel):
         check(feed == expected, 'wrong update channel')
         item['browser_specific_settings']['gecko']['update_url'] = GECKO['update_url']
         check(item == MANIFEST, 'manifest, version, permissions or ID changed')
-        required = set(MANIFEST['icons'].values())
+        required = {'manifest.json', MANIFEST['browser_action']['default_popup'], 'popup.js',
+                    *MANIFEST['icons'].values()}
         background = MANIFEST['background']
         required.update(background.get('scripts', []))
         if 'page' in background:
             required.update([background['page'], 'background-bundle.js'])
         for api in MANIFEST.get('experiment_apis', {}).values():
             required.update([api['parent']['script'], api['schema']])
-        check(required <= set(names), 'missing extension entry')
+        check(required == set(names), 'missing or unexpected extension entries')
         return {name: hashlib.sha256(z.read(name)).hexdigest() for name in names if name != 'manifest.json'}
 
 

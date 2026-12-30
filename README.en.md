@@ -15,6 +15,12 @@ English | **[中文](./README.md)**
 - **Persistent session results**: Results stay cached in memory until you trigger another run, with relative timestamps.
 - **Bilingual & theme-aware**: Follows Thunderbird's locale (English / Simplified Chinese) and system light/dark colors.
 
+### Development panel (unreleased)
+
+The counters show the latest completed check per account in this session. Pending checks, unchecked accounts and account list errors are excluded. Use Tab to select a check and Enter to run it. The panel refreshes existing results without starting probes. If the background stops responding, checks are disabled and the last visible results stay in place. Verify the outcome before retrying.
+
+Run `node --test test/*.test.mjs` and `python test/package-check.py` from the repository root for local checks. The release interruption fixture `python3 test/mirror-feed.test.py` assumes Linux paths, Bash and Git hooks. Run that fixture in WSL on Windows. The actual sync command still works in PowerShell.
+
 ## How it works
 
 Version 0.0.11 restores error details from Thunderbird. If a probe fails or times out, the results show the status code or timeout message.

@@ -1,40 +1,94 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Account Doctor</title>
   <style>
-    :root { color-scheme: light dark; }
-    body { font: 13px system-ui, sans-serif; width: 360px; margin: 0; padding: 14px; background: Canvas; color: CanvasText; }
-    h1 { font-size: 15px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
-    h1 svg { width: 18px; height: 18px; color: #4f46e5; }
+    :root {
+      color-scheme: light dark;
+      --paper: #f4f7fa; --surface: #fff; --ink: #142537; --muted: #495f74;
+      --line: #d4dee7; --accent: #00695f; --on-accent: #fff; --wash: #def6ef;
+      --ok: #086449; --bad: #af2e25; --focus: #075bce;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #0f172a; --surface: #172338; --ink: #f8fafc; --muted: #b9c9dd;
+        --line: #344960; --accent: #69e2c5; --on-accent: #062f29; --wash: #193e41;
+        --ok: #78e3b8; --bad: #ffa59a; --focus: #9ecaff;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      width: 408px; max-width: 100%; margin: 0; padding: 16px;
+      background: var(--paper); color: var(--ink); overflow-wrap: anywhere;
+      font: .875rem/1.5 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+    }
+    header, h1, .row { display: flex; gap: 10px; align-items: center; }
+    header { justify-content: space-between; flex-wrap: wrap; margin-bottom: 14px; }
+    h1 { margin: 0; font-size: 1.125rem; letter-spacing: -.02em; }
+    h1 svg { width: 32px; height: 32px; color: var(--accent); background: var(--wash); border-radius: 10px; padding: 4px; }
+    #last, #hint, .detail, .ms, .empty { color: var(--muted); font-size: .8125rem; }
+    #summary, #list { border: 1px solid var(--line); background: var(--surface); border-radius: 14px; }
+    #summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 12px 0; text-align: center; font-size: .8125rem; }
+    #summary > div + div { border-inline-start: 1px solid var(--line); }
+    strong { display: block; font-size: 1.45rem; line-height: 1.25; }
     button {
-      font: inherit; padding: 7px 14px; border-radius: 6px; cursor: pointer;
-      border: 1px solid color-mix(in srgb, CanvasText 30%, transparent);
-      background: #4f46e5; color: #fff; border-color: #4f46e5; width: 100%;
+      font: inherit; font-weight: 600; min-height: 44px; padding: 6px 12px; border-radius: 10px;
+      border: 1px solid transparent; background: var(--accent); color: var(--on-accent);
+      cursor: pointer; transition: filter 160ms, background-color 160ms;
     }
-    button:disabled { opacity: 0.5; cursor: wait; }
-    .hint { font-size: 12px; color: color-mix(in srgb, CanvasText 55%, transparent); margin: 8px 0; }
-    .row {
-      display: flex; align-items: center; gap: 8px; padding: 7px 9px;
-      border: 1px solid color-mix(in srgb, CanvasText 18%, transparent);
-      border-radius: 6px; margin-top: 6px;
+    #run { width: 100%; margin: 12px 0; }
+    .one { flex: none; max-width: 36%; background: var(--wash); color: var(--accent); }
+    button:enabled:hover { filter: brightness(.93); }
+    button:enabled:active { filter: brightness(.84); }
+    button:disabled { color: var(--muted); background: var(--paper); border-color: var(--line); cursor: wait; }
+    button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+    #notice { color: var(--bad); margin: 0 0 10px; }
+    #notice:empty, #list:empty { display: none; }
+    .row, .empty { margin: 0; padding: 12px; }
+    .row + .row { border-top: 1px solid var(--line); }
+    .dot { flex: none; width: 9px; height: 9px; border: 2px solid currentColor; border-radius: 50%; color: var(--muted); }
+    .ok, .dot.ok + .main .detail { color: var(--ok); }
+    .bad, .dot.bad + .main .detail { color: var(--bad); }
+    .dot.ok, .dot.bad { background: currentColor; }
+    .dot.running { border-color: var(--accent); border-right-color: transparent; animation: spin 900ms linear infinite; }
+    @keyframes spin { to { transform: rotate(1turn); } }
+    .main { min-width: 0; flex: 1; }
+    .name { font-weight: 600; unicode-bidi: isolate; }
+    .ms { white-space: nowrap; margin-inline-start: .65em; }
+    #hint { margin: 12px 2px 0; }
+    @media (max-width: 355px) {
+      body { padding: 10px; }
+      .row { gap: 8px; padding: 10px; }
+      .ms { display: block; white-space: normal; margin-inline-start: 0; }
     }
-    .dot { width: 9px; height: 9px; border-radius: 50%; background: color-mix(in srgb, CanvasText 35%, transparent); flex-shrink: 0; }
-    .dot.ok { background: #16a34a; }
-    .dot.bad { background: #dc2626; }
-    .main { flex: 1; min-width: 0; }
-    .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .detail { font-size: 11px; color: color-mix(in srgb, CanvasText 55%, transparent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .ms { font-size: 11px; font-variant-numeric: tabular-nums; color: color-mix(in srgb, CanvasText 55%, transparent); }
-    button.one { width: auto; padding: 3px 10px; font-size: 12px; flex-shrink: 0; }
+    @media (prefers-reduced-motion: reduce) {
+      .dot.running { animation: none; }
+      button { transition: none; }
+    }
+    @media (forced-colors: active) {
+      button { border-color: ButtonText; }
+      button:focus-visible { outline-color: Highlight; }
+    }
   </style>
 </head>
 <body>
-  <h1><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l2-7 4 14 2-7h6"/></svg><span id="title"></span></h1>
-  <button id="run"></button>
-  <p class="hint" id="hint"></p>
-  <div id="list"></div>
+  <header>
+    <h1><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg><span id="title"></span></h1>
+    <span id="last"></span>
+  </header>
+  <main>
+    <div id="summary" role="status" aria-atomic="true">
+      <div class="ok"><strong id="connected">–</strong><span id="okLabel"></span></div>
+      <div class="bad"><strong id="failed">–</strong><span id="badLabel"></span></div>
+      <div><strong id="skipped">–</strong><span id="skipLabel"></span></div>
+    </div>
+    <button type="button" id="run" disabled aria-describedby="hint"></button>
+    <p role="alert" id="notice"></p>
+    <div id="list"></div>
+    <p id="hint"></p>
+  </main>
   <script src="popup.js"></script>
 </body>
 </html>
