@@ -13,6 +13,24 @@ test('returns a Thunderbird ExtensionError for a rejected account probe', async 
     error instanceof ExtensionError && error.message === 'Local account has no remote server');
 });
 
+test('Thunderbird offline mode blocks both protocols before folder access, login or timer setup', async () => {
+  const calls = [];
+  const { api, timers, isTimerCanceled } = loadApi({
+    imap: { incomingServer: { type: 'imap', get rootMsgFolder() { calls.push('sync'); } } },
+    pop: { incomingServer: { type: 'pop3', verifyLogon(listener) {
+      calls.push('login');
+      listener.OnStopRunningUrl(null, 0);
+    } } },
+  }, { io: { offline: true } });
+  for (const key of ['imap', 'pop']) {
+    await assert.rejects(api.syncInbox(key), e =>
+      e instanceof ExtensionError && e.message === 'Thunderbird is offline. Go online and retry.');
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(timers.size, 0);
+  assert.equal(isTimerCanceled(), false);
+});
+
 test('IMAP account uses QueryInterface(nsIMsgImapMailFolder).updateFolderWithListener', async () => {
   let seen = null;
   const { api, isTimerCanceled } = loadApi({

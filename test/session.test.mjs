@@ -9,6 +9,30 @@ const counts = nodes => [nodes.connected, nodes.failed, nodes.skipped].map(n => 
 const names = nodes => nodes.list.children.map(row => row.children[1].children[0].textContent);
 const outcomes = state => Array.from(state.results, row => [row.id, row.state]);
 
+test('going online preserves the offline result until a manual retry', async () => {
+  const io = { offline: true };
+  let logins = 0;
+  const { api } = loadApi({
+    b: { incomingServer: { type: 'pop3', verifyLogon(listener) {
+      logins++;
+      listener.OnStopRunningUrl(null, 0);
+    } } },
+  }, { io, language: 'zh-CN' });
+  const app = sandbox({ list: () => [pop], sync: id => api.syncInbox(id) });
+  const first = await openPopup(app.sendMessage, 'zh-CN');
+  await first.nodes.run.click();
+  assert.deepEqual(counts(first.nodes), [0, 1, 0]);
+  assert.match(first.nodes.list.children[0].children[1].children[1].textContent, /Thunderbird 处于离线模式，请联机后重试/);
+  io.offline = false;
+  const { nodes } = await openPopup(app.sendMessage, 'zh-CN');
+  await nodes.tick();
+  assert.deepEqual(counts(nodes), [0, 1, 0]);
+  assert.equal(logins, 0);
+  await nodes.list.querySelectorAll()[0].click();
+  assert.deepEqual(counts(nodes), [1, 0, 0]);
+  assert.equal(logins, 1);
+});
+
 test('confirmed deletion and email changes survive list outages and reuse of the old names', async () => {
   const initial = [main, pop, stable];
   let roster = initial;

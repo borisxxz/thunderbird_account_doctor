@@ -91,11 +91,14 @@ export async function openPopup(sendMessage, language = 'en') {
 
 export class ExtensionError extends Error {}
 
-export function loadApi(accounts, { triggerTimeout = false, cancelFails = false } = {}) {
+export function loadApi(accounts, {
+  triggerTimeout = false, cancelFails = false, io = { offline: false }, language = 'en',
+} = {}) {
   const timers = new Map();
   let timerCanceled = false;
 
   const ctx = {
+    Services: { io, locale: { appLocaleAsBCP47: language } },
     ExtensionCommon: {
       ExtensionAPI: class {},
     },

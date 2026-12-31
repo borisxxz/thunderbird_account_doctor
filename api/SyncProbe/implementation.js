@@ -27,6 +27,13 @@ var SyncProbe = class extends ExtensionCommon.ExtensionAPI {
           if (server.type !== "imap" && server.type !== "pop3") {
             throw new ExtensionError("Unsupported server type");
           }
+          // An offline client can still reach a loopback POP3 server, while
+          // IMAP may never complete its listener. Respect Work Offline first.
+          if (Services.io.offline) {
+            throw new ExtensionError(Services.locale.appLocaleAsBCP47.startsWith("zh")
+              ? "Thunderbird 处于离线模式，请联机后重试。"
+              : "Thunderbird is offline. Go online and retry.");
+          }
           const operation = server.type === "imap" ? "Folder sync" : "POP3 login";
 
           return new Promise((resolve, reject) => {
