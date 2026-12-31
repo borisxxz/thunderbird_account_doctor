@@ -207,7 +207,7 @@ class Marionette:
 def client_env(home):
     # In particular, no Actions variables or authentication helpers are inherited.
     # Gecko 159 removed the command-line flag (Mozilla bug 2054896).
-    # Only the disposable offline child needs this for Marionette's chrome context.
+    # Only the disposable client child needs this for Marionette's chrome context.
     win = os.environ['SYSTEMROOT']
     env = dict(SYSTEMROOT=win, WINDIR=win, PATH=win + r'\System32;' + win,
                HOME=str(home), USERPROFILE=str(home), MOZ_HEADLESS='1', MOZ_NO_REMOTE='1',

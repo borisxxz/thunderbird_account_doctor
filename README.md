@@ -65,7 +65,7 @@ python test/package-check.py
 Windows x64 的 [Thunderbird 153.9.0 ESR](https://github.com/borisxxz/thunderbird_account_doctor/actions/runs/52124615047) 和 [162.0](https://github.com/borisxxz/thunderbird_account_doctor/actions/runs/52124504966) 都通过了两个渠道的 0.0.11 新装、0.0.10 → 0.0.11 原位升级及重启检查。测试使用本地合成账户，确认能跳过本地账户、报告不存在的账户并继续检测。可按[共享验收说明](test/windows/README.md)选择 `target=doctor` 复测。
 
 - **开发版协议验收**使用 Linux 版 Thunderbird 153.9.0 ESR 和 162.0 连接隔离的 Dovecot。两版都通过了连接拒绝、20 秒超时和恢复后单账户复测。IMAP 本地收件箱从 0 封同步到 2 封，新增样本后复测到 3 封。POP3 只登录，未下载或删除邮件。两种账户的历史探测目录和样本均保留。公网服务商、TLS、OAuth 和系统断网仍待验证。
-- **双渠道定时自动更新**已在 Linux 版 Thunderbird 153.9.0 ESR 和 162.0 上通过。各用独立的无邮箱配置永久安装 GitHub 或 CNB 的 0.0.10，由客户端首次定时检查从相应公网渠道升级至 0.0.11，重启后仍启用。两站的包摘要分别匹配。详见[实测时间和复测方法](test/scheduled/README.md)。Windows 定时更新和后续每日轮询尚未验证。
+- **双渠道定时自动更新**已在 Linux 和 Windows Server 2022 x64 上通过。Thunderbird 153.9.0 ESR 和 162.0 各用独立的无邮箱配置永久安装 GitHub 或 CNB 的 0.0.10，首次定时检查从对应公网渠道升级至 0.0.11。八组安装包摘要均匹配，重启后仍启用。详见[实测时间和复测方法](test/scheduled/README.md)。后续每日轮询尚未验证。
 - **下次发布**。0.0.11 的两站附件与更新清单已核对，无需重新发布。下方本机同步工具已通过离线中断恢复演练，真实写入留到下一次正式发布验证。
 
 ### 从 GitHub 发布并在本机同步 CNB

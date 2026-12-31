@@ -1,4 +1,4 @@
-"""Run only inside the disposable profile created by run.py."""
+"""Observe scheduled checks in a disposable Linux namespace or Windows VM."""
 import configparser
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -17,6 +17,10 @@ PROFILE = Path('/tmp/qa/profile')
 TIMER = 'addon-background-update-timer'
 START = 'addons-background-update-start'
 COMPLETE = 'addons-background-update-complete'
+
+
+class SetupTimerElapsed(RuntimeError):
+    """A cold launch consumed the first timer before setup finished."""
 
 
 def check(ok, message):
@@ -43,16 +47,23 @@ def verify_schedule(events, timer):
 
 
 @contextmanager
-def session(api):
-    port = PROFILE / 'MarionetteActivePort'
+def session(api, exe, profile):
+    port = profile / 'MarionetteActivePort'
     port.unlink(missing_ok=True)
-    env = dict(os.environ, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS='1', MOZ_HEADLESS='1', MOZ_NO_REMOTE='1',
-               MOZ_DISABLE_AUTO_SAFE_MODE='1', MOZ_CRASHREPORTER_DISABLE='1')
-    args = ['/tb/thunderbird', '-headless', '-no-remote', '-profile', PROFILE, '-marionette']
+    if sys.platform == 'win32':
+        env = api['client_env'](profile.parent)
+        flags = subprocess.CREATE_NO_WINDOW
+        startup_seconds = 120  # Allow for the first read from the test CD.
+    else:
+        env = dict(os.environ, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS='1', MOZ_HEADLESS='1', MOZ_NO_REMOTE='1',
+                   MOZ_DISABLE_AUTO_SAFE_MODE='1', MOZ_CRASHREPORTER_DISABLE='1')
+        flags = 0
+        startup_seconds = 60
+    args = [exe, '-headless', '-no-remote', '-profile', profile, '-marionette']
     with subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL) as proc:
+                          stderr=subprocess.DEVNULL, cwd=profile.parent, creationflags=flags) as proc:
         try:
-            for _ in range(300):
+            for _ in range(startup_seconds * 5):
                 check(proc.poll() is None, 'Thunderbird exited early')
                 if port.exists() and port.read_text().strip().isdigit():
                     break
@@ -65,40 +76,49 @@ def session(api):
                 command('WebDriver:NewSession', {'capabilities': {'alwaysMatch': {}}})
                 command('WebDriver:SetTimeouts', {'script': 180000})
                 command('Marionette:SetContext', {'value': 'chrome'})
-                yield command
+                # A discarded cold start still needs a clean quit. Killing the
+                # parent can leave child processes holding the Windows profile.
+                elapsed = None
+                try:
+                    yield command
+                except SetupTimerElapsed as exc:
+                    elapsed = exc
                 command('Marionette:Quit', {'flags': ['eAttemptQuit']})
             check(proc.wait(timeout=30) == 0, 'unclean Thunderbird exit')
+            if elapsed is not None:
+                raise elapsed
         finally:
             if proc.poll() is None:
                 proc.kill()
 
 
-def profile(port):
-    PROFILE.mkdir(parents=True)
+def create_profile(profile, host, port):
+    profile.mkdir(parents=True)
     # Marionette's recommended preferences would disable add-on updates.
     # Leave the client's update policies, timers and history untouched.
     prefs = {'remote.prefs.recommended': False, 'marionette.port': 0,
              'mailnews.start_page.enabled': False, 'mail.shell.checkDefaultClient': False,
              'network.proxy.type': 1, 'network.proxy.failover_direct': False}
     for scheme in ('http', 'ssl'):
-        prefs['network.proxy.' + scheme] = '127.0.0.1'
+        prefs['network.proxy.' + scheme] = host
         prefs['network.proxy.' + scheme + '_port'] = port
-    (PROFILE / 'user.js').write_text(''.join(f'user_pref("{k}", {json.dumps(v)});\n' for k, v in prefs.items()))
+    (profile / 'user.js').write_text(''.join(f'user_pref("{k}", {json.dumps(v)});\n' for k, v in prefs.items()))
 
 
-def scenario(channel, api):
+def scenario(channel, api, *, exe, profile, previous, proxy):
     addon = api['ADDONS']['doctor']
     old, new = addon['previous'], addon['current']
     feed, asset = api['urls'](addon, channel, new['version'])
     cfg = configparser.ConfigParser(interpolation=None)
-    cfg.read('/tb/application.ini')
+    cfg.read(exe.with_name('application.ini'), encoding='utf8')
     app = cfg['App']
     check(app['Name'] == 'Thunderbird' and app['BuildID'].isdigit(), 'unexpected client')
     print('Thunderbird', app['Version'], app['BuildID'], channel, flush=True)
     print('Expected feed', feed, '\nExpected XPI', asset, flush=True)
-    script = (SUITE / 'client.js').read_text()
+    script = Path(__file__).with_name('client.js').read_text(encoding='utf8')
     params = dict(id=addon['id'], previous=old['version'], current=new['version'], feed=feed,
-                  asset=asset, version=app['Version'], build=app['BuildID'])
+                  asset=asset, version=app['Version'], build=app['BuildID'], profile=profile.as_posix(),
+                  os='WINNT' if sys.platform == 'win32' else 'Linux')
 
     def inspect(command, phase, timer=0):
         answer = command('WebDriver:ExecuteAsyncScript', {
@@ -116,6 +136,9 @@ def scenario(channel, api):
             stage = data.get('stage')
             check(stage in ('guard', 'preferences', 'previous timer', 'active', 'manifest', 'observe'),
                   'unexpected client error')
+            if (stage == 'previous timer' and phase in ('empty', 'previous') and
+                    not data['events'] and data.get('timer', 0) > 0):
+                raise SetupTimerElapsed('first timer elapsed during ' + phase + ' setup')
             raise RuntimeError('client assertion at ' + phase + '/' + stage)
         if phase == 'scheduled':
             verify_schedule(data['events'], data['timer'])
@@ -123,11 +146,11 @@ def scenario(channel, api):
 
     def confirm(release):
         expected = dict(id=addon['id'], version=release['version'], sha256=release[channel])
-        api['registry'](PROFILE, {'doctor': expected})
+        api['registry'](profile, {'doctor': expected})
 
-    previous = SUITE / 'previous.xpi'
     check(hashlib.sha256(previous.read_bytes()).hexdigest() == old[channel], 'previous XPI changed')
-    with session(api) as command:
+    create_profile(profile, *proxy)
+    with session(api, exe, profile) as command:
         inspect(command, 'empty')
         result = command('Addon:Install', {'path': str(previous), 'temporary': False})
         check(result in (addon['id'], {'value': addon['id']}), 'wrong add-on')
@@ -135,13 +158,13 @@ def scenario(channel, api):
         confirm(old)
     confirm(old)
     print('Permanent install verified', old['version'], old[channel], flush=True)
-    with session(api) as command:
+    with session(api, exe, profile) as command:
         confirm(old)
         print('Waiting for default timer', TIMER, flush=True)
         timer = inspect(command, 'scheduled')
         confirm(new)
     confirm(new)
-    with session(api) as command:
+    with session(api, exe, profile) as command:
         inspect(command, 'restarted', timer)
         confirm(new)
         print(stamp(time.time() * 1000), 'active after restart', new['version'], new[channel], flush=True)
@@ -155,9 +178,9 @@ def main():
     os.umask(0o077)
     api = runpy.run_path(str(SUITE / 'acceptance.py'))
     with runpy.run_path(str(SUITE / 'bridge.py'))['loopback']() as server:
-        profile(server.server_address[1])
         try:
-            scenario(sys.argv[1], api)
+            scenario(sys.argv[1], api, exe=Path('/tb/thunderbird'), profile=PROFILE,
+                     previous=SUITE / 'previous.xpi', proxy=server.server_address)
         except api['Failure'] as exc:
             raise RuntimeError(str(exc)) from None
     print('PASS: scheduled update, profile digest and clean restart')

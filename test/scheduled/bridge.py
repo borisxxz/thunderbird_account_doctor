@@ -30,7 +30,7 @@ def serve(server):
             worker.join(timeout=5)
 
 
-def loopback():
+def loopback(port=0):
     # A namespace-local port. The host independently validates CONNECT.
     class Adapter(socketserver.BaseRequestHandler):
         def handle(self):
@@ -41,4 +41,4 @@ def loopback():
             except OSError:
                 pass
 
-    return serve(socketserver.ThreadingTCPServer(('127.0.0.1', 0), Adapter))
+    return serve(socketserver.ThreadingTCPServer(('127.0.0.1', port), Adapter))

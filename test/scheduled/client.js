@@ -17,7 +17,9 @@ function check(condition) {
 }
 
 function guard() {
-  check(main && Services.dirsvc.get("ProfD", Ci.nsIFile).path === "/tmp/qa/profile");
+  check(main && Services.appinfo.OS === opts.os);
+  const normalize = path => opts.os === "WINNT" ? path.replaceAll("\\", "/").toLowerCase() : path;
+  check(normalize(Services.dirsvc.get("ProfD", Ci.nsIFile).path) === normalize(opts.profile));
   check(!Services.io.offline && !MailServices.accounts.accounts.length);
   check(Services.appinfo.appBuildID === opts.build && Services.appinfo.version === opts.version);
   check(!prefs.prefHasUserValue("xpinstall.signatures.required"));
@@ -117,4 +119,4 @@ async function run() {
   return { ok: true, events, timer: lastCheck() };
 }
 
-run().then(done, () => done({ ok: false, stage, events }));
+run().then(done, () => done({ ok: false, stage, events, timer: lastCheck() }));

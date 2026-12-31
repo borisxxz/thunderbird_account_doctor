@@ -9,18 +9,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:HOST_TYPE -ne 'github-hosted' -or
     throw 'Only the manual upstream job on GitHub-hosted Windows x64 may run this check.'
 }
 
-$versions = @{
-    '153.9.0esr' = @{
-        Archive = '94b19ac36ff3355253991be616fff9b6741a669639e7c81284f7cf4dfe1be624a39c1cef15f2006894c9c79580c92401ba2e94bad7c3e44425bd37de41d2889d'
-        Client = 'd2c9d9fbf207530b0935047926e08d30d152ac1a7e460d6582c7db9323a6c1df'
-        Build = '20261207181813'
-    }
-    '162.0' = @{
-        Archive = 'c22e588ede1b3432e53e51cb7c4d3c5f67cd8b475f5a8cabffb1902510bba37ad76d9c6baa05bc1887aa03dd5d0f2f99d7914a5456757ec1cff49c8bfd5ba11b'
-        Client = '3ff9c133e8854e8916d3ad3e8ae8f023346f4dac3a4bd29425f893da41ebfcb8'
-        Build = '20261203224436'
-    }
-}
+$versions = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'clients.json') -Raw | ConvertFrom-Json -AsHashtable
 $version = $env:CLIENT_VERSION
 if (-not $versions.ContainsKey($version)) { throw 'Unreviewed Thunderbird version.' }
 $pin = $versions[$version]

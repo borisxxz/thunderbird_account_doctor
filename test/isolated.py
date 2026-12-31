@@ -20,18 +20,23 @@ def stage(directory, source, scripts):
     (etc / 'nsswitch.conf').write_text('passwd: files\ngroup: files\nhosts: files\n')
 
 
-def command(directory, client, deps, *, dovecot=False):
+def sandbox():
     # No host home, D-Bus, display, DNS configuration, or network interface.
     cmd = ['/usr/bin/bwrap', '--unshare-all', '--uid', '1000', '--gid', '1000',
            '--cap-drop', 'ALL', '--new-session', '--die-with-parent', '--clearenv',
            '--hostname', 'doctor', '--proc', '/proc', '--dev', '/dev',
            '--tmpfs', '/dev/shm', '--tmpfs', '/tmp', '--tmpfs', '/run', '--tmpfs', '/var',
            '--ro-bind', '/usr/bin', '/bin', '--ro-bind', '/usr/lib', '/lib',
-           '--ro-bind', '/usr/lib64', '/lib64', '--ro-bind', '/usr/share', '/usr/share',
-           '--ro-bind', directory / 'etc', '/etc', '--ro-bind', '/etc/fonts', '/etc/fonts',
-           '--ro-bind', directory, '/suite', '--ro-bind', client, '/tb']
+           '--ro-bind', '/usr/lib64', '/lib64']
     for folder in ['locale', 'x86_64-linux-gnu', 'python%d.%d' % sys.version_info[:2]]:
         cmd.extend(['--symlink', '/lib/' + folder, '/usr/lib/' + folder])
+    return cmd
+
+
+def command(directory, client, deps, *, dovecot=False):
+    cmd = sandbox() + ['--ro-bind', '/usr/share', '/usr/share',
+                       '--ro-bind', directory / 'etc', '/etc', '--ro-bind', '/etc/fonts', '/etc/fonts',
+                       '--ro-bind', directory, '/suite', '--ro-bind', client, '/tb']
     libraries = []
     if dovecot:
         for name in ('usr/sbin/dovecot', 'usr/bin/doveconf', 'usr/lib/dovecot'):

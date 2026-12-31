@@ -86,6 +86,16 @@ class HarnessTests(unittest.TestCase):
                     self.assertTrue(feed.startswith('https://github.com/borisxxz/' if site == 'github'
                                                     else 'https://cnb.cool/boris007/'))
 
+    def test_windows_client_pins(self):
+        clients = json.loads(Path(__file__).with_name('clients.json').read_bytes())
+        self.assertTrue(clients)
+        for version, pin in clients.items():
+            with self.subTest(version=version):
+                self.assertRegex(version, r'^\d+(?:\.\d+)+(?:esr)?$')
+                self.assertRegex(pin['Archive'], r'^[0-9a-f]{128}$')
+                self.assertRegex(pin['Client'], r'^[0-9a-f]{64}$')
+                self.assertRegex(pin['Build'], r'^[0-9]{14}$')
+
     def test_package_rejects_wrong_feed_bytes_identity_and_permissions(self):
         addon = MODULE['ADDONS']['doctor']
         version = addon['current']['version']
