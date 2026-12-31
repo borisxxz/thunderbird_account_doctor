@@ -24,6 +24,8 @@ const lang = (navigator.language || "en").startsWith("zh") ? "zh-CN" : "en";
 const s = (key) => STRINGS[lang][key] ?? key;
 
 let state = { running: false, runningOne: null, startedAt: 0, results: [] };
+let latestRead = 0, lastSuccessfulRead = 0;
+let roster = new Map();
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
@@ -44,15 +46,21 @@ async function withDeadline(promise, ms, message) {
 }
 
 async function readAccounts() {
+  const request = ++latestRead;
   const accounts = await withDeadline(messenger.accounts.list(false), 10000, "listTimeout");
   if (!Array.isArray(accounts) || accounts.some(a => !a?.id)) throw new Error(s("missing"));
-  return accounts;
-}
-
-async function checkAccount(account) {
-  const t0 = Date.now();
-  await withDeadline(messenger.SyncProbe.syncInbox(account.id), 25000, "probeTimeout");
-  return Date.now() - t0;
+  const snapshot = new Map(accounts.map(a => [a.id, accountInfo(a)]));
+  // Panel reads can overlap a check. Only a newer successful read can
+  // invalidate results. A failed read says nothing about account removal.
+  if (request > lastSuccessfulRead) {
+    roster = snapshot;
+    lastSuccessfulRead = request;
+    const results = state.results.filter(row =>
+      row.id === 'error' ? request < latestRead : isCurrent(row));
+    state = { ...state, results };
+  }
+  // A newer panel read may narrow a manual check, never add targets to it.
+  return snapshot;
 }
 
 function errorDetail(error) {
@@ -66,15 +74,50 @@ function listFailure(error) {
 function skipReasonFor(account) {
   if (account.type === 'none') return 'skippedLocal';
   if (account.type !== 'imap' && account.type !== 'pop3') return 'unsupported';
-  if (!account.rootFolder && account.type === 'imap') return 'skipped';
+  if (account.type === 'imap' && !account.rootFolder) return 'skipped';
   return null;
+}
+
+function accountInfo(account) {
+  const skipKey = skipReasonFor(account);
+  return {
+    id: account.id,
+    name: account.identities?.[0]?.email || account.name || account.id,
+    type: account.type,
+    rootName: account.type === 'imap' ? account.rootFolder?.name || '' : '',
+    hasMail: !skipKey,
+    skipKey
+  };
+}
+
+function isCurrent(row) {
+  const account = roster.get(row.id);
+  return account && account.name === row.name && account.type === row.type && account.skipKey === row.skipKey;
+}
+
+async function checkAccount({ rootName, ...info }) {
+  const row = { ...info, state: info.skipKey ? 'skip' : 'running',
+    detail: s(info.skipKey || 'running'), ms: null, ts: Date.now() };
+  state = { ...state, results: [...state.results, row] };
+  if (info.skipKey) return;
+
+  const t0 = Date.now();
+  let result;
+  try {
+    await withDeadline(messenger.SyncProbe.syncInbox(info.id), 25000, 'probeTimeout');
+    result = { ...row, state: 'ok', detail: rootName, ms: Date.now() - t0, ts: Date.now() };
+  } catch (error) {
+    result = { ...row, state: 'bad', detail: errorDetail(error), ts: Date.now() };
+  }
+  // A roster refresh may have retired this row while the probe was pending.
+  state = { ...state, results: state.results.map(r => r === row ? result : r) };
 }
 
 async function run() {
   if (state.running || state.runningOne) return state;
   state = { running: true, runningOne: null, startedAt: Date.now(), results: [] };
 
-  let accounts = [];
+  let accounts;
   try {
     accounts = await readAccounts();
   } catch (error) {
@@ -82,28 +125,13 @@ async function run() {
     return state;
   }
 
-  const results = [];
-  for (const account of accounts) {
-    const name = account.identities?.[0]?.email || account.name || account.id;
-    const skipKey = skipReasonFor(account);
-    if (skipKey) {
-      results.push({ id: account.id, state: 'skip', name, detail: s(skipKey), ms: null, ts: Date.now() });
-      state = { ...state, results: [...results] };
-      continue;
-    }
-    results.push({ id: account.id, state: 'running', name, detail: s('running'), ms: null, ts: Date.now() });
-    state = { ...state, results: [...results] };
-    try {
-      const ms = await checkAccount(account);
-      results[results.length - 1] = { id: account.id, state: 'ok', name, detail: account.rootFolder?.name || '', ms, ts: Date.now() };
-    } catch (error) {
-      results[results.length - 1] = { id: account.id, state: 'bad', name, detail: errorDetail(error), ms: null, ts: Date.now() };
-    }
-    state = { ...state, results: [...results] };
-    await sleep(400);
+  for (const account of accounts.values()) {
+    if (!isCurrent(account)) continue;
+    await checkAccount(account);
+    if (!account.skipKey) await sleep(400);
   }
 
-  state = { running: false, runningOne: null, startedAt: state.startedAt, results };
+  state = { ...state, running: false };
   return state;
 }
 
@@ -113,69 +141,43 @@ async function runOne(accountId) {
   const previous = state.results.find(r => r.id === accountId);
   // Account discovery can take up to 10s. Retire the old outcome immediately.
   state = { ...state, runningOne: accountId, startedAt: Date.now(),
-    results: state.results.filter(row => row.id !== accountId) };
-  let name = previous?.name || accountId;
-  function setResult(status, detail, ms = null) {
-    const row = { id: accountId, state: status, name, detail, ms, ts: Date.now() };
-    const results = [...state.results];
-    const idx = results.findIndex(x => x.id === accountId);
-    if (idx >= 0) results[idx] = row; else results.push(row);
-    state = { ...state, results };
-  }
-  let accounts;
+    results: state.results.filter(row => row.id !== accountId && row.id !== 'error') };
+  let account;
   try {
-    accounts = await readAccounts();
+    account = (await readAccounts()).get(accountId);
   } catch (error) {
-    // No probe ran. Replace the stale result for this account and any older
-    // list error, without reclassifying other accounts or counting a failure.
-    const results = state.results.filter(row => row.id !== accountId && row.id !== 'error');
-    state = { ...state, runningOne: null, results: [...results, listFailure(error)] };
+    state = { ...state, runningOne: null, results: [...state.results, listFailure(error)] };
     return state;
   }
-  try {
-    const account = accounts.find(a => a.id === accountId);
-    if (!account) throw new Error(s("missing"));
-    // The account list is readable again. Keep actual probe results, but do
-    // not count the old list failure as another failed account in the popup.
-    state = { ...state, results: state.results.filter(row => row.id !== 'error') };
-    name = account.identities?.[0]?.email || account.name || accountId;
-    const skip = skipReasonFor(account);
-    if (skip) {
-      setResult("skip", s(skip));
-    } else {
-      setResult("running", s("running"));
-      const ms = await checkAccount(account);
-      setResult("ok", account.rootFolder?.name || "", ms);
-    }
-  } catch (error) {
-    setResult("bad", errorDetail(error));
-  } finally {
+  if (!account || !isCurrent(account)) {
+    // Report an unavailable target to the caller, but no connection was tried.
     state = { ...state, runningOne: null };
+    const missing = { id: accountId, state: 'bad', name: previous?.name || accountId,
+      detail: s('missing'), ms: null, ts: Date.now() };
+    return { ...state, results: [...state.results, missing] };
   }
+  await checkAccount(account);
+  state = { ...state, runningOne: null };
   return state;
 }
 
-async function listAccounts() {
+async function listAccounts(includeStatus) {
+  let accounts;
   try {
-    const accounts = await readAccounts();
-    return accounts.map(a => {
-      const skipKey = skipReasonFor(a);
-      return {
-        id: a.id,
-        name: a.identities?.[0]?.email || a.name || a.id,
-        hasMail: !skipKey,
-        skipKey
-      };
-    });
+    await readAccounts();
+    accounts = Array.from(roster.values(), ({ rootName, ...info }) => info);
   } catch (error) {
-    return [{ id: 'error', name: errorDetail(error), hasMail: false }];
+    accounts = [{ id: 'error', name: errorDetail(error), hasMail: false }];
   }
+  // The panel needs the results after reconciliation, even if a long lookup
+  // overlapped a probe. Keep the plain list for callers requesting only that.
+  return includeStatus ? { accounts, ...state } : accounts;
 }
 
 messenger.runtime.onMessage.addListener((msg) => {
   switch (msg && msg.type) {
     case 'doctor.accounts':
-      return listAccounts();
+      return listAccounts(msg.includeStatus);
     case 'doctor.run':
       return run();
     case 'doctor.runOne':

@@ -1,49 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
+import { sandbox, main } from './fixtures.mjs';
 
-const source = readFileSync(new URL('../background.js', import.meta.url), 'utf8');
-const main = { id: 'a', type: 'imap', rootFolder: { id: 'root-a' }, name: 'A' };
 const other = { id: 'b', type: 'imap', rootFolder: { id: 'root-b' }, name: 'B' };
 const never = () => new Promise(() => {});
-
-function sandbox({ list = async () => [main], sync = async () => {} } = {}) {
-  const timers = new Map(), calls = [], folders = [];
-  let listener;
-  const messenger = {
-    runtime: { onMessage: { addListener(fn) { listener = fn; } } },
-    accounts: { list },
-    folders: {
-      async getSubFolders() {
-        folders.push('enumerated');
-        return [{ id: 'user-data', name: '.doctor-probe-personal' }];
-      },
-      async delete(id) { folders.push(id); },
-    },
-    SyncProbe: { syncInbox(id) { calls.push(id); return sync(id); } },
-  };
-  vm.runInNewContext(source, {
-    messenger, navigator: { language: 'en' },
-    setTimeout(cb, ms) {
-      if (ms === 400) queueMicrotask(cb);
-      else timers.set(cb, ms);
-      return cb;
-    },
-    clearTimeout(cb) { timers.delete(cb); },
-  });
-  return {
-    calls, folders, timers,
-    send(type, accountId) { return listener({ type: 'doctor.' + type, accountId }); },
-    async expire(ms) {
-      await new Promise(resolve => setImmediate(resolve));
-      const entry = [...timers].find(([, timeout]) => timeout === ms);
-      assert.ok(entry, 'a deadline must be pending at ' + ms);
-      timers.delete(entry[0]);
-      entry[0]();
-    },
-  };
-}
 
 test('checks never inspect or delete folders, including legacy-looking names', async () => {
   const app = sandbox({ list: async () => [main, { ...other, type: 'none' }] });

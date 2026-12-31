@@ -19,7 +19,9 @@ English | **[中文](./README.md)**
 
 The counters show the latest completed check per account in this session. Pending checks, unchecked accounts and account list errors are excluded. Use Tab to select a check and Enter to run it. The panel refreshes existing results without starting probes. If the background stops responding, checks are disabled and the last visible results stay in place. Verify the outcome before retrying.
 
-The panel checks the account list when reopened and after checks finish. Once the list loads, removed accounts disappear from the panel and totals. Changes to the displayed email, name or check eligibility invalidate the old result. Starting a retry immediately excludes the previous result for that account while keeping other results visible.
+The panel checks the account list when reopened and after checks finish. When the list confirms a removal or a change to the displayed email, name, protocol or reason for skipping, the background discards the old result. It stays out of the totals even if the next lookup fails or the old name returns. Starting a retry immediately excludes the previous result for that account while keeping unchanged accounts visible.
+
+Reopening the panel during a check also refreshes the list. A full check only processes accounts from its original lookup and skips targets confirmed to have changed or disappeared. Requests already sent may continue, but late replies cannot restore discarded results.
 
 Run `node --test test/*.test.mjs` and `python test/package-check.py` from the repository root for local checks. The release interruption fixture `python3 test/mirror-feed.test.py` assumes Linux paths, Bash and Git hooks. Run that fixture in WSL on Windows. The actual sync command still works in PowerShell.
 
@@ -27,13 +29,11 @@ Run `node --test test/*.test.mjs` and `python test/package-check.py` from the re
 
 Version 0.0.11 restores error details from Thunderbird. If a probe fails or times out, the results show the status code or timeout message.
 
-- In the development version, if a single-account check fails to load the account list, the stale result for that account clears. Other results remain. Only the latest list error appears, excluded from the failed connection count.
-- The development version shows account list errors in red with their cause and excludes them from failed connection counts. If the list fails to load on opening the popup, it retries the list while idle without probing mailboxes. After a failed **Check all accounts**, retry all or one account once the list loads. This fix is pending release after 0.0.11.
+- The development version immediately shows the latest account list error in red and excludes it from failed connection counts. If this happens during a single-account check, only that account's previous result clears. The panel retries the list on the next idle refresh. Once the list loads, the warning clears and you decide whether to retry the check. This fix is pending release after 0.0.11.
 - IMAP still uses Thunderbird’s inbox sync, which can update local caches. POP3 checks login without fetching messages. Other protocols and local accounts are skipped.
 - In the development version, a missing IMAP inbox fails the check and leaves the account root untouched. This guard is pending release after 0.0.11.
 - The add-on never sends test messages or deletes folders, including names with the old .doctor-probe- prefix. The manifest requests only accountsRead. The experimental API still has access to Thunderbird internals.
 - Listing accounts times out after 10 seconds. The native probe has a 20-second timer and the background bridge has a 25-second deadline. Late replies cannot replace newer results. The underlying connection may continue after a timeout. Repeated clicks do not start concurrent probes.
-- If listing accounts fails, retry an individual account. Once the list is readable and the account is found, the old list error clears while other account results remain.
 
 ## Installation & Dual-Channel Auto-Update
 
@@ -49,6 +49,8 @@ python test/package-check.py
 ```
 
 The first command runs mock tests and checks the update feeds. The optional packaging check needs Python 3 and npx. It downloads web-ext 8 on the first run, builds both flavors in temporary directories and verifies their names, contents, CRC, update URLs, ID and version. It does not install an add-on or access mail.
+
+Run `node --test test/session.test.mjs` to exercise the panel, background and probe together with synthetic accounts. These tests cover removal, renaming, protocol changes, failed and overlapping lookups, and late callbacks after timeouts. They use simulated Thunderbird interfaces. Actual message counts and cache changes still need verification in an isolated profile.
 
 ### Check the public update feeds
 

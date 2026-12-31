@@ -73,7 +73,7 @@ function agoLabel(ts) {
 }
 
 let accountList = null;
-let refreshRoster = false;
+let refreshRoster = null;
 
 function currentResults(state) {
   // A full run builds a new list from scratch. A failed lookup cannot prove
@@ -83,7 +83,8 @@ function currentResults(state) {
   return state.results.filter(row => {
     if (row.id === "error") return true;
     const account = roster.get(row.id);
-    return account && account.name === row.name && account.hasMail === (row.state !== "skip");
+    return account && account.name === row.name && account.type === row.type &&
+      account.skipKey === row.skipKey && account.hasMail === (row.state !== "skip");
   });
 }
 
@@ -163,10 +164,10 @@ function render(state) {
     for (const a of accountList) {
       seen.add(a.id);
       const r = byId.get(a.id);
-      if (r) {
-        list.appendChild(renderResultRow(r, busy));
-      } else if (a.id === "error") {
+      if (a.id === "error") {
         list.appendChild(renderListError(a));
+      } else if (r) {
+        list.appendChild(renderResultRow(r, busy));
       } else {
         const checking = state.runningOne === a.id;
         list.appendChild(makeRow({
@@ -207,12 +208,22 @@ function render(state) {
     if ($(id).textContent !== String(count)) $(id).textContent = String(count);
   }
   $("last").textContent = busy ? s("running") : latest ? s("lastRun", { ago: agoLabel(latest) }) : s("noChecks");
-  if (focusedId) focusAccount(focusedId);
+  if (focusedId && !busy) focusAccount(focusedId, true);
 }
 
-function focusAccount(id) {
+function focusAccount(id, keepScroll = false) {
   const button = [...$("list").querySelectorAll("button.one")].find(b => b.dataset.account === id);
-  (button || $("run")).focus({ preventScroll: true });
+  // Preserve the reading position during an ordinary poll, but reveal the
+  // target after a check or when a removed account forces a fallback.
+  (button || $("run")).focus({ preventScroll: keepScroll && Boolean(button) });
+}
+
+// Disabling a focused button can move focus to the document body.
+let focusOnReady = null;
+function rememberFocus() {
+  const active = document.activeElement;
+  if (active === $("run")) focusOnReady = "";
+  else if (active?.dataset?.account) focusOnReady = active.dataset.account;
 }
 
 let pollTimer = null;
@@ -239,28 +250,42 @@ async function refresh() {
     if (ticket !== generation) return;
     // Preserve the last known results until the background answers again.
     setNotice(s("unavailable"));
+    rememberFocus();
     $("run").disabled = true;
     for (const btn of $("list").querySelectorAll("button.one")) btn.disabled = true;
     scheduleRefresh(2000);
     return;
   }
   if (ticket !== generation) return;
-  const busy = Boolean(state.running || state.runningOne);
-  if (busy) refreshRoster = true;
+  let busy = Boolean(state.running || state.runningOne);
   // A failed check already waited for account discovery. Show its error
   // immediately instead of blocking the panel on a second 10s timeout.
-  const listFailed = state.results.some(row => row.id === "error");
-  if (!accountList || (!busy && ((!listFailed && refreshRoster) || accountList[0]?.id === "error"))) {
-    let accounts;
-    try { accounts = await send({ type: "doctor.accounts" }); } catch { /* retry while idle */ }
+  const listError = state.results.find(row => row.id === "error");
+  if (accountList && !busy && refreshRoster === "afterCheck" && listError) {
+    if (accountList[0]?.id === "error") accountList = [listError];
+    refreshRoster = "retry";
+  } else if (!accountList || (!busy && refreshRoster)) {
+    let snapshot;
+    try { snapshot = await send({ type: "doctor.accounts", includeStatus: true }); } catch { /* retry while idle */ }
     if (ticket !== generation) return;
-    refreshRoster = busy;
+    if (Array.isArray(snapshot?.results)) {
+      state = snapshot;
+      busy = Boolean(state.running || state.runningOne);
+    }
+    const accounts = snapshot?.accounts ?? snapshot;
     accountList = Array.isArray(accounts) ? accounts : [{ id: "error", name: s("unavailable") }];
+    refreshRoster = accountList[0]?.id === "error" ? "retry" : null;
   }
+  if (busy) refreshRoster = "afterCheck";
   setNotice(requestError);
+  if (busy) rememberFocus();
   $("run").disabled = busy || pending;
   $("run").textContent = state.running ? s("running") : s("run");
   render({ ...state, results: currentResults(state), running: busy || pending });
+  if (focusOnReady !== null && !$("run").disabled) {
+    if (document.hasFocus() && document.activeElement === document.body) focusAccount(focusOnReady);
+    focusOnReady = null;
+  }
   scheduleRefresh(busy || pending ? 800 : 10000);
 }
 
@@ -270,6 +295,7 @@ async function requestCheck(id) {
   generation++;
   requestError = "";
   setNotice("");
+  focusOnReady = id || "";
   $("run").disabled = true;
   if (!id) $("run").textContent = s("running");
   for (const btn of $("list").querySelectorAll("button.one")) {
@@ -284,12 +310,9 @@ async function requestCheck(id) {
     requestError = s("submissionFailed");
   } finally {
     pending = false;
-    refreshRoster = true;
+    refreshRoster = "afterCheck";
     clearTimeout(pollTimer);
     await refresh();
-    if (document.hasFocus() && document.activeElement === document.body && !$("run").disabled) {
-      if (id) focusAccount(id); else $("run").focus({ preventScroll: true });
-    }
   }
 }
 

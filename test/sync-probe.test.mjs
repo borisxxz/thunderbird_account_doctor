@@ -2,69 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { loadApi, ExtensionError } from './fixtures.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const implSource = fs.readFileSync(path.join(root, 'api', 'SyncProbe', 'implementation.js'), 'utf8');
-
-class ExtensionError extends Error {}
-
-function loadApi(accounts, { triggerTimeout = false, cancelFails = false } = {}) {
-  const calls = [];
-  let timerCanceled = false;
-
-  const ctx = {
-    ExtensionCommon: {
-      ExtensionAPI: class {},
-    },
-    ChromeUtils: {
-      importESModule(url) {
-        if (url === 'resource://gre/modules/ExtensionUtils.sys.mjs') {
-          return { ExtensionUtils: { ExtensionError } };
-        }
-        assert.equal(url, 'resource:///modules/MailServices.sys.mjs');
-        return {
-          MailServices: {
-            accounts: {
-              getAccount: (key) => accounts[key] ?? null,
-            },
-          },
-        };
-      },
-      generateQI(ifaces) {
-        return () => ifaces;
-      },
-    },
-    Ci: {
-      nsMsgFolderFlags: { Inbox: 0x1000 },
-      nsIMsgImapMailFolder: 'nsIMsgImapMailFolder',
-      nsITimer: { TYPE_ONE_SHOT: 0 },
-    },
-    Cc: {
-      '@mozilla.org/timer;1': {
-        createInstance() {
-          return {
-            initWithCallback(cb) {
-              if (triggerTimeout) queueMicrotask(cb);
-            },
-            cancel() {
-              timerCanceled = true;
-              if (cancelFails) throw new Error("Timer already destroyed");
-            },
-          };
-        },
-      },
-    },
-    Components: {
-      isSuccessCode: (code) => (code >>> 0) < 0x80000000,
-    },
-  };
-
-  vm.runInNewContext(implSource, ctx);
-  const api = new ctx.SyncProbe().getAPI({}).SyncProbe;
-  return { api, calls, isTimerCanceled: () => timerCanceled };
-}
 
 test('returns a Thunderbird ExtensionError for a rejected account probe', async () => {
   const { api } = loadApi({ local: { incomingServer: { type: 'none' } } });

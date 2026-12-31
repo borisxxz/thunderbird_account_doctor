@@ -1,42 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
+import { openPopup } from './fixtures.mjs';
 
-const source = readFileSync(new URL('../popup.js', import.meta.url), 'utf8');
-
-// Run the real popup refresh with synthetic background replies and a minimal DOM.
 async function popup(accounts, results, language = 'en', options = {}) {
-  function element() {
-    return {
-      children: [], dataset: {},
-      setAttribute(key, value) { this[key] = value; },
-      querySelectorAll() { return this.children.flatMap(row => row.children.filter(b => b.className === 'one')); },
-      focus() { context.document.activeElement = this; },
-      append(...children) { this.children.push(...children); },
-      appendChild(child) { this.append(child); },
-      replaceChildren() { this.children = []; },
-      addEventListener(type, fn) { this[type] = fn; },
-    };
-  }
-  const nodes = Object.fromEntries([...readFileSync(new URL('../popup.html', import.meta.url), 'utf8')
-    .matchAll(/id="([^" ]+)"/g)].map(match => [match[1], element()]));
-  const messages = [];
-  const context = vm.createContext({
-    navigator: { language },
-    document: { hasFocus: () => true, body: {}, documentElement: {}, createElement: element, getElementById: id => nodes[id] },
-    setTimeout(fn) { nodes.tick = fn; }, clearTimeout() {},
-    messenger: { runtime: { async sendMessage({ type, accountId }) {
-      messages.push(type);
-      if (type === 'doctor.accounts') return options.accounts ? options.accounts() : accounts;
-      if (type === 'doctor.status') return options.status ? options.status() : { results };
-      if (options.request) return options.request(type, accountId);
-      throw new Error('Unexpected probe');
-    } } },
-  });
-  await vm.runInContext(source, context);
-  assert.deepEqual(messages, ['doctor.status', 'doctor.accounts']);
-  return { nodes, rows: nodes.list.children, context, messages };
+  return openPopup(({ type, accountId }) => {
+    if (type === 'doctor.accounts') return options.accounts ? options.accounts() : accounts;
+    if (type === 'doctor.status') return options.status ? options.status() : { results };
+    if (options.request) return options.request(type, accountId);
+    throw new Error('Unexpected probe');
+  }, language);
 }
 
 const listError = { id: 'error', name: 'Account list timed out (10s)', hasMail: false };
@@ -116,6 +88,44 @@ test('a lost status reply preserves results, disables checks and recovers automa
   await nodes.tick();
   assert.equal(nodes.notice.textContent, '');
   assert.equal(nodes.run.disabled, false);
+});
+
+test('status recovery restores a disabled keyboard target unless the user moved away', async () => {
+  const options = {};
+  const { nodes, context } = await popup(accounts, [], 'en', options);
+  const doc = context.document;
+  for (const current of [() => nodes.run, () => nodes.list.querySelectorAll()[1]]) {
+    current().focus();
+    options.status = () => undefined;
+    await nodes.tick();
+    await nodes.tick();
+    assert.equal(doc.activeElement, doc.body);
+    options.status = null;
+    await nodes.tick();
+    assert.equal(doc.activeElement, current());
+  }
+  options.status = () => undefined;
+  await nodes.tick();
+  options.status = null;
+  doc.hasFocus = () => false;
+  await nodes.tick();
+  assert.equal(doc.activeElement, doc.body);
+});
+
+test('a retry followed by a lost status reply falls back to Check all if its account disappears', async () => {
+  const options = { request() {
+    options.status = () => undefined;
+    return { results: [] };
+  } };
+  const { nodes, context } = await popup(accounts, [], 'en', options);
+  const button = nodes.list.querySelectorAll()[1];
+  button.focus();
+  await button.click();
+  assert.equal(nodes.run.disabled, true);
+  options.status = null;
+  options.accounts = () => [accounts[0]];
+  await nodes.tick();
+  assert.equal(context.document.activeElement, nodes.run);
 });
 
 test('rapid retries submit only the chosen account and rejected requests show a warning', async () => {

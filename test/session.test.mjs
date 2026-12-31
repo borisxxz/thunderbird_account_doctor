@@ -1,0 +1,314 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { setImmediate } from 'node:timers/promises';
+import { main, sandbox, openPopup, loadApi } from './fixtures.mjs';
+
+const pop = { id: 'b', name: 'B', type: 'pop3', identities: [{ email: 'b@example.invalid' }] };
+const stable = { ...main, id: 'c', name: 'C' };
+const counts = nodes => [nodes.connected, nodes.failed, nodes.skipped].map(n => Number(n.textContent));
+const names = nodes => nodes.list.children.map(row => row.children[1].children[0].textContent);
+const outcomes = state => Array.from(state.results, row => [row.id, row.state]);
+
+test('confirmed deletion and email changes survive list outages and reuse of the old names', async () => {
+  const initial = [main, pop, stable];
+  let roster = initial;
+  const app = sandbox({
+    list() {
+      if (!roster) throw new Error('list unavailable');
+      return roster;
+    },
+    async sync(id) { if (id === 'b') throw new Error('offline'); },
+  });
+  const first = await openPopup(app.sendMessage);
+  await first.nodes.run.click();
+  assert.deepEqual(counts(first.nodes), [2, 1, 0]);
+
+  roster = [{ ...pop, identities: [{ email: 'new@example.invalid' }] }, stable];
+  const reopened = await openPopup(app.sendMessage);
+  assert.deepEqual(names(reopened.nodes), ['new@example.invalid', 'C']);
+  assert.deepEqual(counts(reopened.nodes), [1, 0, 0]);
+  roster = null;
+  const outage = await openPopup(app.sendMessage);
+  assert.deepEqual(names(outage.nodes), ['Could not list accounts', 'C']);
+  assert.deepEqual(counts(outage.nodes), [1, 0, 0]);
+
+  roster = initial;
+  await outage.nodes.tick();
+  assert.deepEqual(names(outage.nodes), ['A', 'b@example.invalid', 'C']);
+  assert.deepEqual(counts(outage.nodes), [1, 0, 0]);
+  assert.deepEqual(app.calls, ['a', 'b', 'c']);
+});
+
+test('a different protocol, eligibility or skip reason invalidates the previous check', async () => {
+  let roster = [main, pop, { ...stable, type: 'none' }];
+  const app = sandbox({ list: () => roster });
+  await app.send('run');
+  roster = [{ ...main, type: 'pop3' }, { ...pop, type: 'imap' }, { ...stable, type: 'rss' }];
+  const { nodes, rows } = await openPopup(app.sendMessage);
+  assert.deepEqual(counts(nodes), [0, 0, 0]);
+  assert.equal(nodes.last.textContent, 'No checks yet');
+  assert.deepEqual(nodes.list.querySelectorAll().map(b => b.dataset.account), ['a']);
+  assert.match(rows[2].children[1].children[1].textContent, /only IMAP and POP3/);
+  assert.deepEqual(outcomes(await app.send('status')), []);
+  assert.deepEqual(app.calls, ['a', 'b']);
+});
+
+test('a retry of a deleted account reports it to the caller without caching a failed connection', async () => {
+  let roster = [main, pop, stable];
+  const app = sandbox({ list: () => roster });
+  await app.send('run');
+  roster = null;
+  await app.send('runOne', 'a');
+  roster = [{ ...stable, name: 'renamed' }, pop];
+  const reply = await app.send('runOne', 'a');
+  assert.equal(reply.runningOne, null);
+  assert.match(reply.results.find(row => row.id === 'a').detail, /unavailable/);
+  assert.deepEqual(outcomes(await app.send('status')), [['b', 'ok']]);
+  roster = null;
+  const { nodes } = await openPopup(app.sendMessage);
+  assert.deepEqual(counts(nodes), [1, 0, 0]);
+  assert.deepEqual(app.calls, ['a', 'b', 'c']);
+});
+
+test('a manual list failure is shown immediately even if the opening lookup also failed', async () => {
+  let reads = 0;
+  const app = sandbox({ list() {
+    if (++reads <= 2) throw new Error('unavailable ' + reads);
+    return [main];
+  } });
+  const { nodes } = await openPopup(app.sendMessage);
+  await nodes.run.click();
+  assert.equal(reads, 2, 'do not block the error on another account lookup');
+  assert.deepEqual(names(nodes), ['Could not list accounts']);
+  assert.match(nodes.list.children[0].children[1].children[1].textContent, /unavailable 2/);
+  assert.deepEqual(counts(nodes), [0, 0, 0]);
+  assert.equal(nodes.run.disabled, false);
+  await nodes.tick();
+  assert.equal(reads, 3);
+  assert.equal(nodes.list.querySelectorAll().length, 1);
+  assert.deepEqual(app.calls, []);
+  await nodes.list.querySelectorAll()[0].click();
+  assert.deepEqual(names(nodes), ['A']);
+  assert.deepEqual(counts(nodes), [1, 0, 0]);
+  assert.deepEqual(app.calls, ['a']);
+});
+
+test('a failed retry with a cached list reconciles it on the next idle poll without probing', async () => {
+  let roster = [main, pop];
+  const app = sandbox({ list: () => roster });
+  await app.send('run');
+  const { nodes } = await openPopup(app.sendMessage);
+  roster = null;
+  await nodes.list.querySelectorAll()[0].click();
+  assert.deepEqual(counts(nodes), [1, 0, 0]);
+  assert.deepEqual(names(nodes), ['A', 'b@example.invalid', 'Could not list accounts']);
+  roster = [main];
+  await nodes.tick();
+  assert.deepEqual(counts(nodes), [0, 0, 0]);
+  assert.deepEqual(nodes.list.querySelectorAll().map(b => b.dataset.account), ['a']);
+  assert.deepEqual(app.calls, ['a', 'b']);
+});
+
+test('repeated lookup errors show the latest cause and a recovered list does not retry the probe', async () => {
+  let error = '';
+  const app = sandbox({ list() {
+    if (error) throw new Error(error);
+    return [main, pop];
+  } });
+  await app.send('run');
+  const { nodes } = await openPopup(app.sendMessage);
+  error = 'first outage';
+  await nodes.list.querySelectorAll()[0].click();
+  error = 'new outage';
+  await nodes.tick();
+  assert.deepEqual(names(nodes), ['Could not list accounts', 'b@example.invalid']);
+  assert.match(nodes.list.children[0].children[1].children[1].textContent, /new outage/);
+  error = '';
+  await nodes.tick();
+  assert.deepEqual(names(nodes), ['A', 'b@example.invalid']);
+  assert.deepEqual(counts(nodes), [1, 0, 0]);
+  assert.deepEqual(app.calls, ['a', 'b']);
+});
+
+test('a delayed roster from an older panel cannot discard a newer check', async () => {
+  let release, slow = true;
+  const app = sandbox({ list: () => slow ? new Promise(resolve => { release = resolve; }) : [main] });
+  const oldRead = app.send('accounts');
+  slow = false;
+  await app.send('runOne', 'a');
+  release([]);
+  await oldRead;
+  assert.deepEqual(outcomes(await app.send('status')), [['a', 'ok']]);
+  assert.equal(app.timers.size, 0);
+});
+
+test('a panel read cannot add or substitute targets while a manual lookup is pending', async () => {
+  for (const type of ['run', 'runOne']) {
+    let release;
+    const app = sandbox({ list: () => release
+      ? [{ ...main, name: 'replacement' }, pop, stable]
+      : new Promise(resolve => { release = resolve; }) });
+    const check = app.send(type, 'a');
+    const { nodes } = await openPopup(app.sendMessage);
+    assert.deepEqual(names(nodes), ['replacement', 'b@example.invalid', 'C']);
+    release([main, pop]);
+    await check;
+    await nodes.tick();
+    assert.deepEqual(app.calls, type === 'run' ? ['b'] : []);
+    assert.deepEqual(counts(nodes), [type === 'run' ? 1 : 0, 0, 0]);
+  }
+});
+
+test('overlapping panel reads honor the newest successful lookup in either completion order', async () => {
+  for (const newestFirst of [false, true]) {
+    const pending = [];
+    let slow = false;
+    const app = sandbox({ list: () => slow ? new Promise(resolve => pending.push(resolve)) : [main, pop] });
+    await app.send('run');
+    slow = true;
+    const reads = [app.send('accounts'), app.send('accounts')];
+    for (const index of newestFirst ? [1, 0] : [0, 1]) {
+      pending[index](index === 1 ? [pop] : [main, pop]);
+      await reads[index];
+    }
+    assert.deepEqual(outcomes(await app.send('status')), [['b', 'ok']]);
+    assert.deepEqual(app.calls, ['a', 'b']);
+  }
+});
+
+test('a roster change during a retry retires obsolete results even when the final lookup fails', async () => {
+  let roster = [main, pop, stable], release, slow = false;
+  const app = sandbox({
+    list: () => roster,
+    sync: () => slow ? new Promise(resolve => { release = resolve; }) : Promise.resolve(),
+  });
+  await app.send('run');
+  slow = true;
+  const retry = app.send('runOne', 'a');
+  await setImmediate();
+  roster = [{ ...main, name: 'replacement' }, stable];
+  const { nodes } = await openPopup(app.sendMessage);
+  assert.deepEqual(counts(nodes), [1, 0, 0]);
+  roster = null;
+  release();
+  await retry;
+  await nodes.tick();
+  assert.deepEqual(names(nodes), ['Could not list accounts', 'C']);
+  assert.deepEqual(counts(nodes), [1, 0, 0]);
+  assert.deepEqual(app.calls, ['a', 'b', 'c', 'a']);
+});
+
+test('reopening during a full check removes a deleted result and avoids probing a removed queue entry', async () => {
+  let roster = [main, pop, stable], release;
+  const app = sandbox({
+    list: () => roster,
+    sync: id => id === 'b' ? new Promise(resolve => { release = resolve; }) : Promise.resolve(),
+  });
+  const all = app.send('run');
+  await setImmediate();
+  roster = [pop];
+  const { nodes } = await openPopup(app.sendMessage);
+  assert.deepEqual(names(nodes), ['b@example.invalid']);
+  assert.deepEqual(counts(nodes), [0, 0, 0]);
+  release();
+  assert.deepEqual(outcomes(await all), [['b', 'ok']]);
+  await nodes.tick();
+  assert.deepEqual(counts(nodes), [1, 0, 0]);
+  assert.deepEqual(app.calls, ['a', 'b']);
+});
+
+test('late account discovery and bridge replies cannot overwrite the same account on retry', async () => {
+  let releaseList, releaseProbe;
+  const app = sandbox({
+    list: () => releaseList ? [main] : new Promise(resolve => { releaseList = resolve; }),
+    sync: () => releaseProbe ? Promise.resolve() : new Promise((_, reject) => { releaseProbe = reject; }),
+  });
+  const first = app.send('runOne', 'a');
+  await app.expire(10000);
+  assert.deepEqual(outcomes(await first), [['error', 'bad']]);
+  const second = app.send('runOne', 'a');
+  await app.expire(25000);
+  assert.match((await second).results[0].detail, /25s/);
+  const latest = structuredClone(await app.send('runOne', 'a'));
+  assert.deepEqual(outcomes(latest), [['a', 'ok']]);
+  releaseList([]);
+  releaseProbe(new Error('late failure'));
+  await setImmediate();
+  assert.deepEqual(structuredClone(await app.send('status')), latest);
+  assert.deepEqual(app.calls, ['a', 'a']);
+  assert.equal(app.timers.size, 0);
+});
+
+test('a late native POP3 callback cannot finish another login or alter its panel result', async () => {
+  const listeners = [];
+  const native = loadApi({ b: { incomingServer: {
+    type: 'pop3',
+    verifyLogon(listener) { listeners.push(listener); },
+    getNewMessages() { assert.fail('POP3 must never fetch messages'); },
+  } } });
+  const app = sandbox({ list: () => [pop], sync: id => native.api.syncInbox(id) });
+  const { nodes } = await openPopup(app.sendMessage);
+  const first = nodes.run.click();
+  await setImmediate();
+  const [timer] = native.timers.values();
+  assert.equal(timer.ms, 20000);
+  timer.cb();
+  await first;
+  assert.deepEqual(counts(nodes), [0, 1, 0]);
+  assert.match(nodes.list.children[0].children[1].children[1].textContent, /POP3 login timed out/);
+  const retry = nodes.list.querySelectorAll()[0].click();
+  await setImmediate();
+  listeners[0].OnStopRunningUrl(null, 0);
+  await nodes.tick();
+  assert.equal(nodes.run.disabled, true);
+  assert.deepEqual(counts(nodes), [0, 0, 0]);
+  assert.equal(native.timers.size, 1);
+  listeners[1].OnStopRunningUrl(null, 0);
+  await retry;
+  listeners[0].OnStopRunningUrl(null, -1);
+  await nodes.tick();
+  assert.deepEqual(counts(nodes), [1, 0, 0]);
+  assert.deepEqual(app.calls, ['b', 'b']);
+  assert.deepEqual(app.folders, []);
+  assert.equal(native.timers.size + app.timers.size, 0);
+});
+
+test('an IMAP inbox failure leaves the root untouched and the queue continues with POP3 login', async () => {
+  const operations = [];
+  let hasInbox = false;
+  const inbox = {
+    QueryInterface(iface) { assert.equal(iface, 'nsIMsgImapMailFolder'); return this; },
+    updateFolderWithListener(win, listener) {
+      operations.push('sync inbox');
+      listener.OnStopRunningUrl(null, 0);
+    },
+  };
+  const root = {
+    getFolderWithFlags(flag) {
+      assert.equal(flag, 0x1000);
+      operations.push('find inbox');
+      return hasInbox ? inbox : null;
+    },
+    QueryInterface() { return this; },
+    updateFolderWithListener() { operations.push('sync root'); throw new Error('unsafe fallback'); },
+  };
+  const native = loadApi({
+    a: { incomingServer: { type: 'imap', rootMsgFolder: root } },
+    b: { incomingServer: { type: 'pop3',
+      getNewMessages() { operations.push('download'); },
+      verifyLogon(listener) { operations.push('login'); listener.OnStopRunningUrl(null, 0); },
+    } },
+  });
+  const app = sandbox({ list: () => [main, pop], sync: id => native.api.syncInbox(id) });
+  const { nodes } = await openPopup(app.sendMessage, 'zh-CN');
+  await nodes.run.click();
+  assert.deepEqual(operations, ['find inbox', 'login']);
+  assert.deepEqual(counts(nodes), [1, 1, 0]);
+  assert.match(nodes.list.children[0].children[1].children[1].textContent, /连接失败.*no inbox/);
+  hasInbox = true;
+  await nodes.list.querySelectorAll()[0].click();
+  assert.deepEqual(counts(nodes), [2, 0, 0]);
+  assert.deepEqual(operations, ['find inbox', 'login', 'find inbox', 'sync inbox']);
+  assert.deepEqual(app.folders, []);
+  assert.equal(native.timers.size + app.timers.size, 0);
+});
