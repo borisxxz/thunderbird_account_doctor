@@ -90,7 +90,7 @@ python test/package-check.py
 
 0.0.14 两个渠道的候选包在 Linux 版 Thunderbird 153.9.0 ESR 和 162.0 上均通过了从文件安装、重启和隔离协议验收。四组重启后扩展均保持启用，版本、权限和更新地址正确。模拟全量检测读取名单失败时，原结果、时间和重试按钮均保留。另用两个独立扩展窗口验证，第二个窗口离线检测失败、联机后手动重试成功，原窗口均在下次轮询时同步结果并恢复键盘焦点。正式包的运行文件与候选包一致。
 
-Windows x64 的 [Thunderbird 153.9.0 ESR](https://github.com/borisxxz/thunderbird_account_doctor/actions/runs/52124615047) 和 [162.0](https://github.com/borisxxz/thunderbird_account_doctor/actions/runs/52124504966) 都通过了两个渠道的 0.0.11 新装、0.0.10 → 0.0.11 原位升级及重启检查。测试使用本地合成账户，确认能跳过本地账户、报告不存在的账户并继续检测。可按[共享验收说明](test/windows/README.md)选择 `target=doctor` 复测。
+Windows x64 的 Thunderbird 153.9.0 ESR 和 162.0 都通过了两个渠道的 0.0.11 新装、0.0.10 → 0.0.11 原位升级及重启检查。测试使用本地合成账户，确认能跳过本地账户、报告不存在的账户并继续检测。可按[共享验收说明](test/windows/README.md)选择 `target=doctor` 复测。
 
 - **协议验收**使用 Linux 版 Thunderbird 153.9.0 ESR 和 162.0 连接隔离的 Dovecot。两版都通过了连接拒绝、20 秒超时和恢复后单账户复测。IMAP 本地收件箱从 0 封同步到 2 封，新增样本后复测到 3 封。POP3 只登录，未下载或删除邮件。两种账户的历史探测目录和样本均保留。公网服务商、TLS、OAuth 和系统断网仍待验证。
 - **双渠道首次定时更新**已在 Linux 和 Windows Server 2022 x64 上通过。Thunderbird 153.9.0 ESR 和 162.0 各用独立的无邮箱配置永久安装 GitHub 或 CNB 的 0.0.10，首次定时检查从对应公网渠道升级至 0.0.11。八组安装包摘要均匹配，重启后仍启用。Linux 上已复核到期前的行为，下一次每日检查仍待验证。详见[实测时间和复测方法](test/scheduled/README.md)。

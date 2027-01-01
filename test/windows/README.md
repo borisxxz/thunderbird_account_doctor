@@ -13,7 +13,7 @@
 
 ## 已通过的发布包
 
-验收脚本提交 [`4d70d040`](https://github.com/borisxxz/thunderbird_account_doctor/commit/4d70d040efaf9719c77daf4027b2c62732f24355) 在 [153.9.0 ESR](https://github.com/borisxxz/thunderbird_account_doctor/actions/runs/52124615047) 和 [162.0](https://github.com/borisxxz/thunderbird_account_doctor/actions/runs/52124504966) 上均完成了四个场景。两次运行都选择了全部插件、两个渠道和两种安装方式。下表为这两次运行的版本记录。
+验收脚本提交 [`09060ca7`](https://github.com/borisxxz/thunderbird_account_doctor/commit/09060ca77845c4753b7d94ac83f29b2071315a88) 在 153.9.0 ESR 和 162.0 上均完成了四个场景。两次运行都选择了全部插件、两个渠道和两种安装方式。下表为这两次运行的版本记录。
 
 | 插件 | 升级起点 | 新装及升级终点 |
 | --- | --- | --- |

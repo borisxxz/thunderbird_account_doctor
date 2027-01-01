@@ -55,7 +55,7 @@ CNB 的 ESR 组在冷启动时有一份空配置提前触发了定时器。脚�
 | GitHub | [updates.json](https://github.com/borisxxz/thunderbird_account_doctor/releases/latest/download/updates.json) | [account_doctor-0.0.11-github.xpi](https://github.com/borisxxz/thunderbird_account_doctor/releases/download/v0.0.11/account_doctor-0.0.11-github.xpi) |
 | CNB | [updates-cnb.json](https://cnb.cool/boris007/thunderbird_account_doctor/-/git/raw/main/updates-cnb.json) | [account_doctor-0.0.11-cnb.xpi](https://cnb.cool/boris007/thunderbird_account_doctor/-/releases/download/v0.0.11/account_doctor-0.0.11-cnb.xpi) |
 
-1. 以[当时的验收记录](https://github.com/borisxxz/thunderbird_account_doctor/blob/139743d2288aee89e7f8f9d1d35f9cc0c3d0a9b2/test/windows/addons.json)中的 `doctor.previous` 校验旧版 SHA-256。首次启动后永久安装，核对 ID、启用状态、更新源和磁盘文件。退出客户端，再对照安装文件。
+1. 以[当时的验收记录](https://github.com/borisxxz/thunderbird_account_doctor/blob/5134cbb98fee8aad5fde8271f039372f86840b54/test/windows/addons.json)中的 `doctor.previous` 校验旧版 SHA-256。首次启动后永久安装，核对 ID、启用状态、更新源和磁盘文件。退出客户端，再对照安装文件。
 2. 第二次启动确认旧版仍启用，配置中没有上次扩展检查时间。保留客户端默认的自动更新开关、86400 秒检查周期、30000 毫秒首次定时器间隔和系统时钟。只监听 `app.update.lastUpdateTime.addon-background-update-timer`、后台检查通知、清单及 XPI 的 HTTPS 请求和安装完成事件。
 3. 按原始 URL 关联重定向，分别核对清单和 XPI 最终返回 HTTP 200。后台检查结束时 XPI 可能仍在下载，因此同时要求观察到目标版本的安装完成事件。可对照 Mozilla 的 [AddonManager 实现](https://searchfox.org/firefox-main/source/toolkit/mozapps/extensions/AddonManager.sys.mjs)。
 4. 第三次启动再次检查版本、更新源、扩展运行状态、启用标志和上次检查时间。核对安装文件与 `doctor.current` 中该渠道的 SHA-256 一致。三次启动均须正常退出。
