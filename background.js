@@ -49,7 +49,13 @@ async function readAccounts() {
   const request = ++latestRead;
   const accounts = await withDeadline(messenger.accounts.list(false), 10000, "listTimeout");
   if (!Array.isArray(accounts) || accounts.some(a => !a?.id)) throw new Error(s("missing"));
-  const snapshot = new Map(accounts.map(a => [a.id, accountInfo(a)]));
+  const snapshot = new Map();
+  for (const account of accounts) {
+    const info = accountInfo(account);
+    // A slow lookup may predate a confirmed removal or change, even when
+    // the account looks identical again by the time that lookup resolves.
+    if (info.revision <= request) snapshot.set(info.id, info);
+  }
   // Panel reads can overlap a check. Only a newer successful read can
   // invalidate results. A failed read says nothing about account removal.
   if (request > lastSuccessfulRead) {
@@ -80,10 +86,17 @@ function skipReasonFor(account) {
 
 function accountInfo(account) {
   const skipKey = skipReasonFor(account);
+  const name = account.identities?.[0]?.email || account.name || account.id;
+  const previous = roster.get(account.id);
+  const unchanged = previous && previous.name === name && previous.type === account.type &&
+    previous.skipKey === skipKey;
   return {
     id: account.id,
-    name: account.identities?.[0]?.email || account.name || account.id,
+    name,
     type: account.type,
+    // Earliest read consistent with all successful observations of this
+    // account since the last change. Failed reads never advance this bound.
+    revision: unchanged ? previous.revision : lastSuccessfulRead + 1,
     rootName: account.type === 'imap' ? account.rootFolder?.name || '' : '',
     hasMail: !skipKey,
     skipKey
@@ -92,7 +105,7 @@ function accountInfo(account) {
 
 function isCurrent(row) {
   const account = roster.get(row.id);
-  return account && account.name === row.name && account.type === row.type && account.skipKey === row.skipKey;
+  return account && account.revision === row.revision;
 }
 
 async function checkAccount({ rootName, ...info }) {
@@ -135,8 +148,12 @@ async function run() {
   return state;
 }
 
-async function runOne(accountId) {
+async function runOne(accountId, revision) {
   if (!accountId || state.running || state.runningOne) return state;
+  // A second panel may already have checked a replacement with the same ID.
+  // Reject the old button before retiring that newer result.
+  const changed = () => revision !== undefined && roster.get(accountId)?.revision !== revision;
+  if (changed()) return { ...state, targetChanged: true };
   // Reserve before the first await. Otherwise two rapid clicks can both pass.
   const previous = state.results.find(r => r.id === accountId);
   // Account discovery can take up to 10s. Retire the old outcome immediately.
@@ -149,9 +166,10 @@ async function runOne(accountId) {
     state = { ...state, runningOne: null, results: [...state.results, listFailure(error)] };
     return state;
   }
-  if (!account || !isCurrent(account)) {
+  if (!account || !isCurrent(account) || changed()) {
     // Report an unavailable target to the caller, but no connection was tried.
     state = { ...state, runningOne: null };
+    if (revision !== undefined) return { ...state, targetChanged: true };
     const missing = { id: accountId, state: 'bad', name: previous?.name || accountId,
       detail: s('missing'), ms: null, ts: Date.now() };
     return { ...state, results: [...state.results, missing] };
@@ -181,7 +199,7 @@ messenger.runtime.onMessage.addListener((msg) => {
     case 'doctor.run':
       return run();
     case 'doctor.runOne':
-      return runOne(msg.accountId);
+      return runOne(msg.accountId, msg.revision);
     case 'doctor.status':
       return Promise.resolve(state);
     default:

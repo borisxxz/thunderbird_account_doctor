@@ -274,6 +274,12 @@ def scenario(execute, password):
         results = panel('imap', ('ok', 'bad', 'skip'), results)
         verify_local(3)
         verify_pop3(1)
+        stale = execute('panel', target=baseline['pop3']['key'], changeEmail=True)
+        retained = {baseline[kind]['key']: results[kind] for kind in ('imap', 'none')}
+        check(not stale['offline'] and stale['counts'] == ['1', '0', '1'] and stale['results'] == retained,
+              'stale button checked a replacement or lost unrelated results')
+        verify_pop3(1)
+        print('Stale POP3 button rejected after email change, no new login', flush=True)
         results = panel('pop3', good, results)
         panel(None, good, results)
         verify_local(3)

@@ -21,7 +21,9 @@ The counters show the latest completed check per account in this session. Pendin
 
 The panel checks the account list when reopened and after checks finish. When the list confirms a removal or a change to the displayed email, name, protocol or reason for skipping, the background discards the old result. It stays out of the totals even if the next lookup fails or the old name returns. Starting a retry immediately excludes the previous result for that account while keeping unchanged accounts visible.
 
-Reopening the panel during a check also refreshes the list. A full check only processes accounts from its original lookup and skips targets confirmed to have changed or disappeared. Requests already sent may continue, but late replies cannot restore discarded results.
+When you select **Check** for one account, the add-on verifies the selection. If the account is gone or its displayed email, name, protocol or eligibility has changed, the panel refreshes the list and asks you to choose again. The old button cannot start a connection for a replacement account or clear its existing result.
+
+Reopening the panel during a check also refreshes the list. A full check only processes accounts from its original lookup. Once a target is confirmed to have changed or disappeared, it stays out of that queue even if its original details return. Requests already sent may continue, but late replies cannot restore discarded results.
 
 Run `node --test test/*.test.mjs` and `python test/package-check.py` from the repository root for local checks. The release interruption fixture `python3 test/mirror-feed.test.py` assumes Linux paths, Bash and Git hooks. Run that fixture in WSL on Windows. The actual sync command still works in PowerShell.
 

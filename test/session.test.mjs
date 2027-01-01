@@ -94,6 +94,110 @@ test('a retry of a deleted account reports it to the caller without caching a fa
   assert.deepEqual(app.calls, ['a', 'b', 'c']);
 });
 
+test('a stale button never checks a changed account, and a fresh selection can proceed', async () => {
+  for (const [replacement, language] of [
+    [{ ...pop, identities: [{ email: 'changed@example.invalid' }] }, 'zh-CN'],
+    [{ ...pop, type: 'imap', rootFolder: {} }, 'en'],
+    [{ ...pop, type: 'imap' }, 'en'],
+    [null, 'zh-CN'],
+  ]) {
+    let roster = [pop, stable];
+    const app = sandbox({ list: () => roster });
+    await app.send('run');
+    const { nodes, context } = await openPopup(app.sendMessage, language);
+    const button = nodes.list.querySelectorAll()[0];
+    button.focus();
+    roster = replacement ? [replacement, stable] : [stable];
+    await button.click();
+    assert.deepEqual(app.calls, ['b', 'c']);
+    assert.deepEqual(counts(nodes), [1, 0, 0]);
+    assert.deepEqual(outcomes(await app.send('status')), [['c', 'ok']]);
+    assert.match(nodes.notice.textContent, language === 'zh-CN' ? /未检测.*重新选择/ : /choose again/i);
+    assert.equal(context.document.activeElement, nodes.run);
+    await nodes.tick();
+    assert.deepEqual(app.calls, ['b', 'c']);
+    const fresh = nodes.list.querySelectorAll().find(btn => btn.dataset.account === 'b');
+    if (!replacement || (replacement.type === 'imap' && !replacement.rootFolder)) {
+      assert.equal(fresh, undefined);
+      continue;
+    }
+    assert.ok(fresh['aria-label'].includes(replacement.identities[0].email));
+    await fresh.click();
+    assert.equal(nodes.notice.textContent, '');
+    assert.deepEqual(counts(nodes), [2, 0, 0]);
+    assert.deepEqual(app.calls, ['b', 'c', 'b']);
+  }
+});
+
+test('an old panel cannot overwrite a newer check after removal and reuse of the same ID', async () => {
+  let roster = [main];
+  const app = sandbox({ list: () => roster });
+  const old = await openPopup(app.sendMessage);
+  roster = [];
+  await app.send('accounts');
+  roster = [{ ...main }];
+  const fresh = await openPopup(app.sendMessage);
+  await fresh.nodes.list.querySelectorAll()[0].click();
+  const saved = (await app.send('status')).results[0];
+  await old.nodes.list.querySelectorAll()[0].click();
+  assert.deepEqual(app.calls, ['a']);
+  assert.equal((await app.send('status')).results[0], saved);
+  assert.deepEqual(counts(old.nodes), [1, 0, 0]);
+  assert.match(old.nodes.notice.textContent, /choose again/i);
+});
+
+test('a fast rejection does not move keyboard focus to a replacement with the same ID', async () => {
+  let roster = [main];
+  const app = sandbox({ list: () => roster });
+  const { nodes, context } = await openPopup(app.sendMessage);
+  const button = nodes.list.querySelectorAll()[0];
+  // The browser may keep a disabled button focused until the next paint.
+  Object.defineProperty(button, 'disabled', { value: false, writable: true });
+  button.focus();
+  roster = [{ ...main, name: 'Replacement' }];
+  await button.click();
+  assert.deepEqual(names(nodes), ['Replacement']);
+  assert.equal(context.document.activeElement, nodes.run);
+  assert.deepEqual(app.calls, []);
+});
+
+test('a stale selection warns immediately and retries the roster even after an earlier list error', async () => {
+  let roster = [main, pop], release;
+  const app = sandbox({ list: () => roster === undefined
+    ? new Promise(resolve => { release = resolve; }) : roster });
+  const { nodes } = await openPopup(app.sendMessage);
+  roster = [pop];
+  await app.send('accounts');
+  roster = null;
+  await app.send('runOne', 'b');
+  roster = undefined;
+  const stale = nodes.list.querySelectorAll()[0].click();
+  await setImmediate();
+  assert.match(nodes.notice.textContent, /choose again/i);
+  assert.equal(nodes.run.disabled, true);
+  release([pop, stable]);
+  await stale;
+  assert.deepEqual(names(nodes), ['b@example.invalid', 'C']);
+  assert.deepEqual(counts(nodes), [0, 0, 0]);
+  assert.equal(nodes.run.disabled, false);
+  assert.deepEqual(app.calls, []);
+  assert.equal(app.timers.size, 0);
+});
+
+test('a stable button survives reordering, unrelated changes and a failed lookup', async () => {
+  let roster = [main, pop];
+  const app = sandbox({ list: () => roster });
+  const { nodes } = await openPopup(app.sendMessage);
+  roster = null;
+  await app.send('accounts');
+  roster = [stable, { ...pop, name: 'unchanged displayed email' }];
+  await app.send('accounts');
+  await nodes.list.querySelectorAll()[1].click();
+  assert.deepEqual(app.calls, ['b']);
+  assert.deepEqual(counts(nodes), [1, 0, 0]);
+  assert.equal(nodes.notice.textContent, '');
+});
+
 test('a manual list failure is shown immediately even if the opening lookup also failed', async () => {
   let reads = 0;
   const app = sandbox({ list() {
@@ -183,6 +287,23 @@ test('a panel read cannot add or substitute targets while a manual lookup is pen
   }
 });
 
+test('a newer removal and restoration also narrow a slow manual lookup', async () => {
+  for (const type of ['run', 'runOne']) {
+    let release;
+    let roster;
+    const app = sandbox({ list: () => roster ?? new Promise(resolve => { release = resolve; }) });
+    const check = app.send(type, 'a');
+    roster = [pop];
+    await app.send('accounts');
+    roster = [main, pop, stable];
+    await app.send('accounts');
+    release([main, pop]);
+    await check;
+    assert.deepEqual(app.calls, type === 'run' ? ['b'] : []);
+    assert.deepEqual(outcomes(await app.send('status')), type === 'run' ? [['b', 'ok']] : []);
+  }
+});
+
 test('overlapping panel reads honor the newest successful lookup in either completion order', async () => {
   for (const newestFirst of [false, true]) {
     const pending = [];
@@ -239,6 +360,30 @@ test('reopening during a full check removes a deleted result and avoids probing 
   await nodes.tick();
   assert.deepEqual(counts(nodes), [1, 0, 0]);
   assert.deepEqual(app.calls, ['a', 'b']);
+});
+
+test('a queued target stays retired even if its original details return before its turn', async () => {
+  for (const changed of [[], [{ ...pop, identities: [{ email: 'changed@example.invalid' }] }],
+    [{ ...pop, type: 'none' }]]) {
+    let roster = [main, pop, stable], release;
+    const app = sandbox({
+      list: () => roster,
+      sync: id => id === 'a' ? new Promise(resolve => { release = resolve; }) : Promise.resolve(),
+    });
+    const all = app.send('run');
+    await setImmediate();
+    roster = [stable, ...changed, main];
+    await app.send('accounts');
+    roster = null;
+    await app.send('accounts');
+    roster = [main, { ...pop }, stable];
+    await app.send('accounts');
+    release();
+    assert.deepEqual(outcomes(await all), [['a', 'ok'], ['c', 'ok']]);
+    assert.deepEqual(app.calls, ['a', 'c']);
+    await app.send('runOne', 'b');
+    assert.deepEqual(app.calls, ['a', 'c', 'b']);
+  }
 });
 
 test('late account discovery and bridge replies cannot overwrite the same account on retry', async () => {

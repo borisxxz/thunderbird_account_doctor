@@ -67,9 +67,9 @@ function folders() {
   });
 }
 
-// Execute the add-on's actual buttons. Only the fixed target ID crosses into
-// the extension page. The fixture password stays in the parent process.
-async function exercise(target) {
+// Only a test target and a flag cross into the extension page. The fixture
+// password stays in the parent process.
+async function exercise(target, changed) {
   const win = content.wrappedJSObject;
   const api = win.messenger || win.browser;
   const doc = win.document;
@@ -97,16 +97,25 @@ async function exercise(target) {
       line.clientWidth > 0 && line.scrollWidth <= line.clientWidth && root.scrollWidth <= root.clientWidth };
   }
   if (target) {
-    const button = target === "all" ? get("run") : doc.querySelector('button[data-account="' + target + '"]');
+    const find = () => target === "all" ? get("run") : doc.querySelector('button[data-account="' + target + '"]');
+    const button = find();
     if (!button || button.disabled) throw new Error("button unavailable");
+    if (changed && button.getAttribute("aria-label") !== "Check qa-pop@example.invalid") {
+      throw new Error("expected original POP3 button");
+    }
     button.focus();
     button.click();
     if (!get("run").disabled) throw new Error("missing check lock");
     await ready();
     const focused = doc.activeElement;
-    if (!doc.hasFocus() || (target === "all" ? focused !== get("run") : focused.dataset.account !== target)) {
+    if (!doc.hasFocus() || ((target === "all" || changed) ? focused !== get("run") : focused !== find())) {
       throw new Error("focus lost after check");
     }
+    if (changed && (!get("notice").textContent.includes("choose again") ||
+        find()?.getAttribute("aria-label") !== "Check changed@example.invalid")) {
+      throw new Error("expected warning and refreshed account");
+    }
+    if (!changed && get("notice").textContent) throw new Error("unexpected check warning");
   }
   const state = await api.runtime.sendMessage(Cu.cloneInto({ type: "doctor.status" }, content));
   const results = {};
@@ -134,12 +143,12 @@ async function panel() {
   }
   check(browser && browser.currentURI.scheme === "moz-extension");
   const popup = browser.closest("panel");
-  try {
+  function inspect(target, changed = false) {
     const manager = browser.messageManager;
     const label = "doctor-protocol";
-    const frame = "Promise.resolve((" + exercise.toString() + ")(" + JSON.stringify(options.target) + "))" +
+    const frame = "Promise.resolve((" + exercise.toString() + ")(" + JSON.stringify(target) + "," + changed + "))" +
       ".then(r => sendAsyncMessage('doctor-protocol', r), () => sendAsyncMessage('doctor-protocol', {failed:true}))";
-    return await new Promise(resolve => {
+    return new Promise(resolve => {
       const receive = reply => {
         main.clearTimeout(timer);
         manager.removeMessageListener(label, receive);
@@ -152,6 +161,17 @@ async function panel() {
       manager.addMessageListener(label, receive);
       manager.loadFrameScript("data:application/javascript;charset=UTF-8," + encodeURIComponent(frame), false);
     });
+  }
+  try {
+    if (options.changeEmail) {
+      // Leave the popup open while the parent changes the synthetic identity.
+      const before = await inspect(null);
+      const account = accounts.getAccount(options.target);
+      check(before.results?.[options.target] && account.incomingServer.type === "pop3" &&
+        account.defaultIdentity.email === "qa-pop@example.invalid");
+      account.defaultIdentity.email = "changed@example.invalid";
+    }
+    return await inspect(options.target, Boolean(options.changeEmail));
   } finally {
     popup.hidePopup();
     for (let i = 0; i < 60 && popup.state !== "closed"; i++) await wait(50);

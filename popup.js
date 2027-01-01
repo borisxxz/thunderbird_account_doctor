@@ -13,6 +13,7 @@ const STRINGS = {
     noChecks: "No checks yet",
     unavailable: "Check status unavailable. Reopen this panel or try again.",
     submissionFailed: "Could not confirm the check. Verify the result before retrying.",
+    targetChanged: "The account changed or was removed. No check ran. Please choose again.",
     checkName: "Check {name}",
     lastRun: "Last check: {ago}",
     justNow: "just now",
@@ -36,6 +37,7 @@ const STRINGS = {
     noChecks: "尚未检测",
     unavailable: "暂时无法读取检测状态，请重新打开面板或稍后重试。",
     submissionFailed: "未能确认检测是否完成，请核对结果后再试。",
+    targetChanged: "账户已变更或移除，本次未检测。请重新选择。",
     checkName: "检测 {name}",
     lastRun: "上次检测：{ago}",
     justNow: "刚刚",
@@ -83,12 +85,12 @@ function currentResults(state) {
   return state.results.filter(row => {
     if (row.id === "error") return true;
     const account = roster.get(row.id);
-    return account && account.name === row.name && account.type === row.type &&
-      account.skipKey === row.skipKey && account.hasMail === (row.state !== "skip");
+    return account && account.revision === row.revision && account.name === row.name &&
+      account.type === row.type && account.skipKey === row.skipKey && account.hasMail === (row.state !== "skip");
   });
 }
 
-function makeRow({ dot, name, detail, ms, id, busy, checking }) {
+function makeRow({ dot, name, detail, ms, id, revision, busy, checking }) {
   const row = document.createElement("div");
   row.className = "row";
   row.appendChild(dot);
@@ -120,7 +122,7 @@ function makeRow({ dot, name, detail, ms, id, busy, checking }) {
     btn.dataset.account = id;
     btn.setAttribute("aria-label", s("checkName", { name }));
     btn.disabled = Boolean(busy);
-    btn.addEventListener("click", () => requestCheck(id));
+    btn.addEventListener("click", () => requestCheck(id, revision));
     row.appendChild(btn);
   }
   return row;
@@ -146,6 +148,7 @@ function renderResultRow(r, busy) {
     detail,
     ms: r.state === "ok" ? r.ms : null,
     id: r.state === "skip" ? null : r.id,
+    revision: r.revision,
     checking: r.state === "running",
     busy: busy || r.state === "running"
   });
@@ -177,6 +180,7 @@ function render(state) {
           detail: checking ? s("running") : a.hasMail ? s("unchecked") : s(a.skipKey || "skipped"),
           ms: null,
           id: a.hasMail ? a.id : null,
+          revision: a.revision,
           busy
         }));
       }
@@ -208,7 +212,9 @@ function render(state) {
     if ($(id).textContent !== String(count)) $(id).textContent = String(count);
   }
   $("last").textContent = busy ? s("running") : latest ? s("lastRun", { ago: agoLabel(latest) }) : s("noChecks");
-  if (focusedId && !busy) focusAccount(focusedId, true);
+  // A just-disabled button can retain focus until the next paint. Only
+  // restore it on ordinary polls, never over an explicit return target.
+  if (focusedId && !busy && focusOnReady === null) focusAccount(focusedId, true);
 }
 
 function focusAccount(id, keepScroll = false) {
@@ -222,6 +228,7 @@ function focusAccount(id, keepScroll = false) {
 let focusOnReady = null;
 function rememberFocus() {
   const active = document.activeElement;
+  if (active?.disabled) return;
   if (active === $("run")) focusOnReady = "";
   else if (active?.dataset?.account) focusOnReady = active.dataset.account;
 }
@@ -289,7 +296,7 @@ async function refresh() {
   scheduleRefresh(busy || pending ? 800 : 10000);
 }
 
-async function requestCheck(id) {
+async function requestCheck(id, revision) {
   if (pending || $("run").disabled) return;
   pending = true;
   generation++;
@@ -303,14 +310,21 @@ async function requestCheck(id) {
     if (id === btn.dataset.account) btn.textContent = s("running");
   }
   scheduleRefresh(150);
+  let reply;
   try {
-    const reply = await send(id ? { type: "doctor.runOne", accountId: id } : { type: "doctor.run" });
+    reply = await send(id ? { type: "doctor.runOne", accountId: id, revision } : { type: "doctor.run" });
     if (!Array.isArray(reply?.results)) requestError = s("submissionFailed");
+    else if (reply.targetChanged) {
+      requestError = s("targetChanged");
+      setNotice(requestError);
+      // The old ID may now point at a different account.
+      focusOnReady = "";
+    }
   } catch {
     requestError = s("submissionFailed");
   } finally {
     pending = false;
-    refreshRoster = "afterCheck";
+    refreshRoster = reply?.targetChanged ? "retry" : "afterCheck";
     clearTimeout(pollTimer);
     await refresh();
   }
