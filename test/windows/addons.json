@@ -56,31 +56,22 @@
       "mailTabs"
     ],
     "previous": {
-      "version": "0.0.29",
-      "github": "c68045d00d07304ade8238596875f82c484c878e766c8c6485d3a14615948241",
-      "cnb": "cedd0435ce18bd1cf8e5f851427c3d0ab47c78b2a9a71b51588d9b5bf67d4c8c",
-      "permissions": [
-        "messagesRead",
-        "messagesUpdate",
-        "messagesMove",
-        "accountsRead",
-        "accountsFolders",
-        "storage",
-        "notifications",
-        "messagesTags",
-        "messagesTagsList",
-        "mailTabs",
-        "http://*/*",
-        "https://*/*"
-      ]
-    },
-    "current": {
       "version": "0.0.30",
       "github": "f9eb4feea18303b269a7764f496f8ba5068a133f2376bc5eeee312edede8d570",
       "cnb": "c4844c3c7a37dbda1247155f25de242c86b2edd3c3e6d4d5416e87e9587650df",
       "optional_permissions": [
         "http://*/*",
         "https://*/*"
+      ]
+    },
+    "current": {
+      "version": "0.0.31",
+      "github": "be130856d757580f2b1df2da2cd29cf160c5c43d967d7c289b40b84b9872fbb7",
+      "cnb": "b21cfd6a35263c6835427991b7d52bdeed27c9368779acbe12b095cea764661c",
+      "optional_permissions": [
+        "http://*/*",
+        "https://*/*",
+        "compose"
       ]
     }
   }

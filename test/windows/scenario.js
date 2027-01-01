@@ -160,9 +160,11 @@ async function run() {
       await ExtensionPermissions.add(ext.id, {permissions: [], origins: ["http://127.0.0.1/*"]}, ext);
     }
     await execute("assistant", "options.html", async (api, clone, args, expect) => {
-      const hosts = (await api.permissions.getAll()).origins.filter(o => /^(?:https?:|\*:|<all_urls>$)/.test(o));
+      const granted = await api.permissions.getAll();
+      expect(!granted.permissions.some(p => p === "compose" || p.startsWith("compose.")));
+      const hosts = granted.origins.filter(o => /^(?:https?:|\*:|<all_urls>$)/.test(o));
       if (args.phase === "previous") {
-        expect(hosts.length === 2 && hosts.includes("http://*/*") && hosts.includes("https://*/*"));
+        expect(hosts.length === 0);
         await api.storage.local.set(clone({qaUpgradeMarker: "previous version"}));
         return;
       }

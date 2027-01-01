@@ -131,31 +131,33 @@ class HarnessTests(unittest.TestCase):
     def test_assistant_permissions_are_checked_by_version(self):
         addon = MODULE['ADDONS']['assistant']
         web = ['http://*/*', 'https://*/*']
-        self.assertTrue(set(web).isdisjoint(addon['permissions']))
+        self.assertTrue(set(web + ['compose', 'compose.send', 'compose.save']).isdisjoint(addon['permissions']))
         for phase in ('previous', 'current'):
             release = addon[phase]
             version = release['version']
             feed, url = MODULE['urls'](addon, 'cnb', version)
             document = {'addons': {addon['id']: {'updates': [{'version': version, 'update_link': url}]}}}
-            required = addon['permissions'] + (web if phase == 'previous' else [])
-            optional = web if phase == 'current' else []
-            for fault in ('required', 'missing', 'optional', 'extra', None):
+            optional = web + (['compose'] if phase == 'current' else [])
+            for fault in ('required', 'missing', 'optional', 'extra', 'compose', 'compose.send', 'compose.save', None):
                 with self.subTest(phase=phase, fault=fault):
                     manifest = {
                         'browser_specific_settings': {'gecko': {'id': addon['id'], 'update_url': feed}},
                         'version': version,
-                        'permissions': required,
+                        'permissions': addon['permissions'],
+                        'optional_permissions': optional,
                     }
-                    if optional:
-                        manifest['optional_permissions'] = optional
                     if fault == 'required':
-                        manifest['permissions'] = addon['permissions'] + optional
+                        manifest['permissions'] = addon['permissions'] + ['compose']
                     elif fault == 'missing':
                         del manifest['permissions']
                     elif fault == 'optional':
-                        manifest['optional_permissions'] = [] if optional else web
+                        del manifest['optional_permissions']
                     elif fault == 'extra':
                         manifest['optional_permissions'] = optional + ['tabs']
+                    elif fault == 'compose':
+                        manifest['optional_permissions'] = web if phase == 'current' else web + ['compose']
+                    elif fault in ('compose.send', 'compose.save'):
+                        manifest['optional_permissions'] = optional + [fault]
                     data = io.BytesIO()
                     with ZipFile(data, 'w') as z:
                         z.writestr('manifest.json', json.dumps(manifest))
