@@ -53,19 +53,35 @@
       "notifications",
       "messagesTags",
       "messagesTagsList",
-      "mailTabs",
-      "http://*/*",
-      "https://*/*"
+      "mailTabs"
     ],
     "previous": {
-      "version": "0.0.28",
-      "github": "5bd60c7987d6e1ec2769626c54ca7428486a404b8eeb78470ef5844eed39c357",
-      "cnb": "941acaf834c505ef62c56cca77350015100a2409df615baa23a9b92f26dabea6"
-    },
-    "current": {
       "version": "0.0.29",
       "github": "c68045d00d07304ade8238596875f82c484c878e766c8c6485d3a14615948241",
-      "cnb": "cedd0435ce18bd1cf8e5f851427c3d0ab47c78b2a9a71b51588d9b5bf67d4c8c"
+      "cnb": "cedd0435ce18bd1cf8e5f851427c3d0ab47c78b2a9a71b51588d9b5bf67d4c8c",
+      "permissions": [
+        "messagesRead",
+        "messagesUpdate",
+        "messagesMove",
+        "accountsRead",
+        "accountsFolders",
+        "storage",
+        "notifications",
+        "messagesTags",
+        "messagesTagsList",
+        "mailTabs",
+        "http://*/*",
+        "https://*/*"
+      ]
+    },
+    "current": {
+      "version": "0.0.30",
+      "github": "f9eb4feea18303b269a7764f496f8ba5068a133f2376bc5eeee312edede8d570",
+      "cnb": "c4844c3c7a37dbda1247155f25de242c86b2edd3c3e6d4d5416e87e9587650df",
+      "optional_permissions": [
+        "http://*/*",
+        "https://*/*"
+      ]
     }
   }
 }

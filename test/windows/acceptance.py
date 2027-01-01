@@ -80,7 +80,10 @@ def package(root, key, channel, phase):
     gecko = manifest['browser_specific_settings']['gecko']
     check(gecko['id'] == addon['id'] and gecko['update_url'] == feed and
           manifest['version'] == version, 'wrong XPI identity or channel')
-    check(manifest['permissions'] == addon['permissions'], 'unreviewed XPI permissions')
+    required = release.get('permissions', addon['permissions'])
+    check(manifest.get('permissions') == required, 'unreviewed XPI permissions')
+    check(manifest.get('optional_permissions', []) == release.get('optional_permissions', []),
+          'unreviewed XPI optional permissions')
     path = root / link.rsplit('/', 1)[1]
     path.write_bytes(data)
     print(f'Verified {path.name} SHA-256 {digest}', flush=True)

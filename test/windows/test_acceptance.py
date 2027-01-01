@@ -128,6 +128,49 @@ class HarnessTests(unittest.TestCase):
                     pkg = MODULE['package'](self.root, 'doctor', 'github', 'current')
                     self.assertEqual(pkg['path'].read_bytes(), payload)
 
+    def test_assistant_permissions_are_checked_by_version(self):
+        addon = MODULE['ADDONS']['assistant']
+        web = ['http://*/*', 'https://*/*']
+        self.assertTrue(set(web).isdisjoint(addon['permissions']))
+        for phase in ('previous', 'current'):
+            release = addon[phase]
+            version = release['version']
+            feed, url = MODULE['urls'](addon, 'cnb', version)
+            document = {'addons': {addon['id']: {'updates': [{'version': version, 'update_link': url}]}}}
+            required = addon['permissions'] + (web if phase == 'previous' else [])
+            optional = web if phase == 'current' else []
+            for fault in ('required', 'missing', 'optional', 'extra', None):
+                with self.subTest(phase=phase, fault=fault):
+                    manifest = {
+                        'browser_specific_settings': {'gecko': {'id': addon['id'], 'update_url': feed}},
+                        'version': version,
+                        'permissions': required,
+                    }
+                    if optional:
+                        manifest['optional_permissions'] = optional
+                    if fault == 'required':
+                        manifest['permissions'] = addon['permissions'] + optional
+                    elif fault == 'missing':
+                        del manifest['permissions']
+                    elif fault == 'optional':
+                        manifest['optional_permissions'] = [] if optional else web
+                    elif fault == 'extra':
+                        manifest['optional_permissions'] = optional + ['tabs']
+                    data = io.BytesIO()
+                    with ZipFile(data, 'w') as z:
+                        z.writestr('manifest.json', json.dumps(manifest))
+                    payload = data.getvalue()
+                    responses = {feed: json.dumps(document).encode(), url: payload}
+                    with patch.dict(SCOPE, download=responses.__getitem__), \
+                            patch.dict(release, cnb=hashlib.sha256(payload).hexdigest()):
+                        if fault:
+                            with self.assertRaisesRegex(Failure, 'permissions'):
+                                MODULE['package'](self.root, 'assistant', 'cnb', phase)
+                            self.assertFalse((self.root / url.rsplit('/', 1)[1]).exists())
+                        else:
+                            result = MODULE['package'](self.root, 'assistant', 'cnb', phase)
+                            self.assertEqual(result['path'].read_bytes(), payload)
+
     def test_permanent_install_then_real_restart_without_reinstall(self):
         calls = []
         pkg = self.root / 'fixture.xpi'

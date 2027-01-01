@@ -149,11 +149,24 @@ async function run() {
     checks.push("renamer");
   }
   if (ids.assistant) {
+    stage = "assistant";
+    if (phase === "new") {
+      // The test grants only loopback after checking that installation or upgrade
+      // left no web access. The restarted client must retain this exact grant.
+      const { ExtensionPermissions } = ChromeUtils.importESModule("resource://gre/modules/ExtensionPermissions.sys.mjs");
+      const ext = ExtensionParent.GlobalManager.getExtension(ids.assistant);
+      check(Services.io.offline && ext.id === ids.assistant);
+      check(!ext.activePermissions.origins.some(o => /^(?:https?:|\*:|<all_urls>$)/.test(o)));
+      await ExtensionPermissions.add(ext.id, {permissions: [], origins: ["http://127.0.0.1/*"]}, ext);
+    }
     await execute("assistant", "options.html", async (api, clone, args, expect) => {
+      const hosts = (await api.permissions.getAll()).origins.filter(o => /^(?:https?:|\*:|<all_urls>$)/.test(o));
       if (args.phase === "previous") {
+        expect(hosts.length === 2 && hosts.includes("http://*/*") && hosts.includes("https://*/*"));
         await api.storage.local.set(clone({qaUpgradeMarker: "previous version"}));
         return;
       }
+      expect(hosts.length === 1 && hosts[0] === "http://127.0.0.1/*");
       const send = (type, p = {}) => api.runtime.sendMessage(clone({type, ...p}));
       const accounts = await api.accounts.list(false);
       expect(accounts.length === 1 && accounts[0].id === args.key);
