@@ -351,6 +351,19 @@ def scenario(execute, password):
         check(remote(password) == restored, 'batch controls affected server folders or messages')
         print('Retry stopped at 1 / 2, then retried POP3 only. Four logins, zero TOP, RETR or DELE.', flush=True)
 
+        execute('offline', value=True)
+        observed = panel('observe', ('ok', 'bad', 'skip'), offline=True)
+        check(all(observed[k] == recovered[k] for k in ('imap', 'none')),
+              'other panel changed unrelated results')
+        check(observed['pop3']['error'] == 'Thunderbird is offline. Go online and retry.',
+              'other panel did not record the offline attempt')
+        execute('offline', value=False)
+        panel(None, ('ok', 'bad', 'skip'), observed)
+        verify_pop3(4)
+        verify_local(3)
+        check(remote(password) == restored, 'other panel changed server folders or messages')
+        print('Two panel documents agreed after an offline check, no new POP3 login', flush=True)
+
 
 def main():
     check(Path(__file__).resolve() == SUITE / 'driver.py' and os.getuid() == 1000 and

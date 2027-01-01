@@ -258,6 +258,254 @@ test('repeated lookup errors show the latest cause and a recovered list does not
   assert.deepEqual(app.calls, ['a', 'b']);
 });
 
+test('a full check that cannot start keeps prior results, times and retry choices', async () => {
+  let unavailable = false, failing = true;
+  const local = { ...stable, type: 'none' };
+  const app = sandbox({
+    list() {
+      if (unavailable) throw new Error('list unavailable');
+      return [main, pop, local];
+    },
+    sync(id) { if (id === 'b' && failing) throw new Error('refused'); },
+  });
+  const { nodes } = await openPopup(app.sendMessage, 'zh-CN');
+  await nodes.run.click();
+  const previous = (await app.send('status')).results;
+  unavailable = true;
+  await nodes.run.click();
+  assert.deepEqual(counts(nodes), [1, 1, 1]);
+  assert.match(nodes.notice.textContent, /保留.*结果/);
+  assert.equal(nodes.retry.hidden, false);
+  assert.equal(nodes.retry.textContent, '仅重试失败账户（1）');
+  const failed = await app.send('status');
+  assert.equal(failed.results.at(-1).id, 'error');
+  assert.equal(failed.results.length, 4);
+  previous.forEach((row, index) => assert.equal(failed.results[index], row));
+  await nodes.run.click();
+  assert.equal((await app.send('status')).results.length, 4, 'only one list error');
+  unavailable = false;
+  await nodes.tick();
+  assert.equal(nodes.notice.textContent, '');
+  assert.deepEqual(counts(nodes), [1, 1, 1]);
+  assert.deepEqual(app.calls, ['a', 'b']);
+  failing = false;
+  await nodes.retry.click();
+  assert.deepEqual(app.calls, ['a', 'b', 'b']);
+  assert.deepEqual(counts(nodes), [2, 0, 1]);
+});
+
+test('a list timeout keeps only still-valid results and ignores the late list', async () => {
+  let roster = [main, pop], late;
+  const app = sandbox({ list: () => roster });
+  await app.send('run');
+  const { nodes } = await openPopup(app.sendMessage);
+  roster = new Promise(resolve => { late = resolve; });
+  const job = nodes.run.click();
+  roster = [pop];
+  await app.send('accounts');
+  await app.expire(10000);
+  await job;
+  assert.deepEqual(names(nodes), ['b@example.invalid', 'Could not list accounts']);
+  assert.deepEqual(counts(nodes), [1, 0, 0]);
+  assert.match(nodes.notice.textContent, /previous results/i);
+  late([main]);
+  await nodes.tick();
+  assert.deepEqual(names(nodes), ['b@example.invalid']);
+  assert.deepEqual(counts(nodes), [1, 0, 0]);
+  assert.deepEqual(app.calls, ['a', 'b']);
+});
+
+test('a panel that missed an entire check gets the matching list and failures on its next poll', async () => {
+  let roster = [main, pop], reads = 0;
+  const app = sandbox({
+    list() { reads++; return roster; },
+    sync() { throw new Error('refused'); },
+  });
+  const old = await openPopup(app.sendMessage);
+  old.nodes.list.querySelectorAll()[1].focus();
+  roster = [{ ...pop, identities: [{ email: 'replacement@example.invalid' }] }, stable];
+  const fresh = await openPopup(app.sendMessage);
+  await fresh.nodes.run.click();
+  const before = reads;
+  await old.nodes.tick();
+  assert.deepEqual(names(old.nodes), names(fresh.nodes));
+  assert.deepEqual(counts(old.nodes), [0, 2, 0]);
+  assert.equal(old.nodes.retry.textContent, 'Retry failed (2)');
+  assert.equal(old.context.document.activeElement, old.nodes.run);
+  await old.nodes.tick();
+  assert.equal(reads, before, 'status polls reuse the background list');
+  assert.deepEqual(app.calls, ['b', 'c']);
+});
+
+test('a cached list can become empty, grow or reorder without any probes or extra list reads', async () => {
+  let roster = [main, pop], reads = 0;
+  const app = sandbox({ list() { reads++; return roster; } });
+  const { nodes, context } = await openPopup(app.sendMessage);
+  nodes.list.querySelectorAll()[1].focus();
+  roster = [pop, stable];
+  await app.send('accounts');
+  await nodes.tick();
+  assert.deepEqual(names(nodes), ['b@example.invalid', 'C']);
+  assert.equal(context.document.activeElement, nodes.list.querySelectorAll()[0]);
+  roster = [];
+  await app.send('accounts');
+  await nodes.tick();
+  assert.equal(nodes.list.children[0].textContent, 'No accounts found.');
+  assert.equal(context.document.activeElement, nodes.run);
+  roster = [stable];
+  await app.send('accounts');
+  await nodes.tick();
+  assert.deepEqual(names(nodes), ['C']);
+  assert.equal(reads, 4);
+  assert.deepEqual(app.calls, []);
+});
+
+test('a newly observed list error is retried after the originating panel closes', async () => {
+  let roster = [main];
+  const app = sandbox({ list: () => roster });
+  await app.send('run');
+  const { nodes } = await openPopup(app.sendMessage);
+  roster = null;
+  await app.send('run');
+  await nodes.tick();
+  assert.deepEqual(names(nodes), ['A', 'Could not list accounts']);
+  roster = [main, pop];
+  await nodes.tick();
+  assert.deepEqual(names(nodes), ['A', 'b@example.invalid']);
+  assert.deepEqual(counts(nodes), [1, 0, 0]);
+  assert.equal(nodes.notice.textContent, '');
+  assert.deepEqual(app.calls, ['a']);
+});
+
+test('a panel can recover from another successful read without repeating a failing lookup', async () => {
+  for (const onOpen of [true, false]) {
+    let roster = [main], reads = 0;
+    const app = sandbox({ list() { reads++; return roster; } });
+    await app.send('run');
+    if (onOpen) roster = null;
+    const { nodes } = await openPopup(app.sendMessage);
+    if (!onOpen) {
+      roster = null;
+      await nodes.run.click();
+    }
+    assert.match(nodes.notice.textContent, /previous results/i);
+    roster = [pop, main];
+    await app.send('accounts');
+    const before = reads;
+    roster = null;
+    for (let i = 0; i < 5; i++) await nodes.tick();
+    assert.equal(reads, before);
+    assert.deepEqual(names(nodes), ['b@example.invalid', 'A']);
+    assert.deepEqual(counts(nodes), [1, 0, 0]);
+    assert.equal(nodes.notice.textContent, '');
+    assert.deepEqual(app.calls, ['a']);
+  }
+});
+
+test('a late opening error cannot hide a newer list already loaded by another panel', async () => {
+  let roster = [main], reject;
+  const app = sandbox({ list: () => roster });
+  await app.send('run');
+  roster = new Promise((resolve, fail) => { reject = fail; });
+  const slow = await openPopup(app.sendMessage, 'en', { waitForRoster: false });
+  await setImmediate();
+  roster = [pop, main];
+  const fresh = await openPopup(app.sendMessage);
+  reject(new Error('old request failed'));
+  await slow.ready;
+  assert.deepEqual(names(slow.nodes), names(fresh.nodes));
+  assert.deepEqual(counts(slow.nodes), [1, 0, 0]);
+  assert.equal(slow.nodes.notice.textContent, '');
+  roster = null;
+  await slow.nodes.tick();
+  assert.deepEqual(names(slow.nodes), names(fresh.nodes));
+  assert.deepEqual(app.calls, ['a']);
+});
+
+test('status only attaches the panel fields of a newer roster and does not read it again', async () => {
+  let roster = [main], reads = 0;
+  const app = sandbox({ list() { reads++; return roster; } });
+  const open = await app.sendMessage({ type: 'doctor.accounts', includeStatus: true });
+  const poll = rosterVersion => app.sendMessage({ type: 'doctor.status', rosterVersion });
+  assert.equal((await poll(open.rosterVersion)).accounts, undefined);
+  roster = [stable];
+  await app.send('run');
+  const next = await poll(open.rosterVersion);
+  assert.notEqual(next.rosterVersion, open.rosterVersion);
+  assert.equal(next.accounts.length, 1);
+  assert.equal(next.accounts[0].id, 'c');
+  assert.equal(next.accounts[0].revision, next.results[0].revision);
+  assert.equal('rootName' in next.accounts[0], false);
+  assert.equal((await poll(next.rosterVersion)).accounts, undefined);
+  assert.equal((await app.send('status')).accounts, undefined);
+  assert.equal(reads, 2);
+});
+
+test('a queued removal reaches the open panel while another connection is still active', async () => {
+  let roster = [main, pop, stable], reads = 0, resume;
+  const app = sandbox({
+    list() { reads++; return roster; },
+    get: id => id === 'b' ? null : stable,
+    sync: () => new Promise(resolve => { resume = resolve; }),
+  });
+  const { nodes } = await openPopup(app.sendMessage);
+  const job = app.send('run');
+  await setImmediate();
+  await nodes.tick();
+  assert.deepEqual(names(nodes), ['A', 'b@example.invalid', 'C']);
+  roster = [main, stable];
+  resume();
+  await setImmediate();
+  await nodes.tick();
+  assert.deepEqual(names(nodes), ['A', 'C']);
+  assert.match(nodes.progressLabel.textContent, /2 \/ 3/);
+  assert.equal(reads, 2);
+  resume();
+  await job;
+  await nodes.tick();
+  assert.equal(reads, 3, 'the final lookup still runs');
+  assert.deepEqual(counts(nodes), [2, 0, 0]);
+  assert.deepEqual(app.calls, ['a', 'c']);
+});
+
+test('missing a whole batch still reveals a renamed queued account without checking it', async () => {
+  const renamed = { ...pop, identities: [{ email: 'new@example.invalid' }] };
+  let roster = [main, pop, stable], reads = 0;
+  const app = sandbox({
+    list() { reads++; return roster; },
+    get: id => roster.find(a => a.id === id),
+    sync(id) { if (id === 'a') roster = [main, renamed, stable]; },
+  });
+  const { nodes, context } = await openPopup(app.sendMessage);
+  nodes.list.querySelectorAll()[1].focus();
+  await app.send('run');
+  await nodes.tick();
+  assert.deepEqual(names(nodes), ['A', 'new@example.invalid', 'C']);
+  assert.deepEqual(counts(nodes), [2, 0, 0]);
+  assert.equal(context.document.activeElement, nodes.run);
+  assert.equal(nodes.list.querySelectorAll()[1].disabled, false);
+  await nodes.tick();
+  assert.equal(reads, 3, 'one final read to resolve the replacement');
+  assert.deepEqual(app.calls, ['a', 'c']);
+});
+
+test('when another panel clears the last failure, keyboard focus leaves the hidden retry button', async () => {
+  for (const deferBlur of [false, true]) {
+    let failing = true;
+    const app = sandbox({ sync() { if (failing) throw new Error('refused'); } });
+    await app.send('run');
+    const { nodes, context } = await openPopup(app.sendMessage, 'en', { deferBlur });
+    nodes.retry.focus();
+    failing = false;
+    await app.send('runOne', 'a');
+    await nodes.tick();
+    assert.equal(nodes.retry.hidden, true);
+    assert.equal(context.document.activeElement, nodes.run);
+    assert.deepEqual(counts(nodes), [1, 0, 0]);
+    assert.deepEqual(app.calls, ['a', 'a']);
+  }
+});
+
 test('a delayed roster from an older panel cannot discard a newer check', async () => {
   let release, slow = true;
   const app = sandbox({ list: () => slow ? new Promise(resolve => { release = resolve; }) : [main] });

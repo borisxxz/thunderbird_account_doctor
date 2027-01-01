@@ -8,6 +8,11 @@ English | **[中文](./README.md)**
 
 > One-click health check add-on for Thunderbird: checks IMAP inbox sync, POP3 login and response times.
 
+## In development (unreleased)
+
+- If the account list fails to load or times out when you select **Check all accounts**, the panel explains why the check couldn't start. Valid results, timestamps and retry choices from this session stay visible. Once the list loads, you decide when to check again.
+- If another panel picks up an account change or completes a check, the next refresh brings the open panel's account list, totals and retry button up to date without connecting to a mailbox. If the focused retry button disappears, focus returns to **Check all accounts**.
+
 ## What's new in 0.0.13
 
 - **Track progress** during a full check or a retry. “12 / 30 processed” counts all accounts handled in this run, including those skipped, unverifiable or removed from the queue after a change. The totals above still reflect each account's latest result.
@@ -45,7 +50,7 @@ If an account changes during a probe, the network request may continue. When the
 ## How it works
 
 - If a probe fails or times out, the results show the status code or timeout message from Thunderbird.
-- The panel immediately shows the latest account list error in red and excludes it from failed connection counts. If this happens during a single-account check, only that account's previous result clears. The panel retries the list on the next idle refresh. Once the list loads, the warning clears and you decide whether to retry the check.
+- The panel immediately shows the latest account list error in red and excludes it from failed connection counts. If this happens during a single-account check, only that account's previous result clears. On the next idle refresh, the panel uses a newer list from the background if available or requests a fresh one.
 - IMAP still uses Thunderbird’s inbox sync, which can update local caches. POP3 checks login without fetching messages. Other protocols and local accounts are skipped.
 - The add-on checks Thunderbird’s Work Offline setting before each probe. While offline it prompts you to reconnect and starts no IMAP sync or POP3 login. Once online, run a check to update the results.
 - A missing IMAP inbox fails the check and leaves the account root untouched.

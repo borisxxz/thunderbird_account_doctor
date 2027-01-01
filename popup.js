@@ -21,6 +21,7 @@ const STRINGS = {
     ok: "Connected",
     bad: "Failed",
     listFailed: "Could not list accounts",
+    keptResults: "Could not refresh the account list. Previous results are still shown.",
     skipLabel: "Skipped",
     noChecks: "No checks yet",
     unavailable: "Check status unavailable. Reopen this panel or try again.",
@@ -59,6 +60,7 @@ const STRINGS = {
     ok: "连接正常",
     bad: "连接失败",
     listFailed: "读取账户列表失败",
+    keptResults: "未能读取最新账户列表。下方保留了先前的检测结果。",
     skipLabel: "已跳过",
     noChecks: "尚未检测",
     unavailable: "暂时无法读取检测状态，请重新打开面板或稍后重试。",
@@ -103,6 +105,7 @@ function agoLabel(ts) {
 }
 
 let accountList = null;
+let rosterVersion;
 let openingRoster = null;
 let refreshRoster = null;
 let retryTargets = [];
@@ -222,7 +225,7 @@ function renderActions(state, busy) {
 
 function render(state, busy = Boolean(state.running || state.runningOne)) {
   const list = $("list");
-  const focused = document.activeElement?.dataset;
+  const focused = document.activeElement;
   list.replaceChildren();
 
   const byId = new Map(state.results.map(r => [r.id, r]));
@@ -282,7 +285,10 @@ function render(state, busy = Boolean(state.running || state.runningOne)) {
   renderActions(state, busy);
   // A just-disabled button can retain focus until the next paint. Only
   // restore it on ordinary polls, never over an explicit return target.
-  if (focused?.account && !busy && focusOnReady === null) focusAccount(focused, true);
+  if (!busy && focusOnReady === null && document.hasFocus()) {
+    if (focused?.dataset?.account) focusAccount(focused.dataset, true);
+    else if (focused === $("retry") && $("retry").hidden) $("run").focus();
+  }
 }
 
 function focusAccount(target, keepScroll = false) {
@@ -328,9 +334,12 @@ function scheduleRefresh(delayMs) {
 
 function showStatus(state, busy) {
   const stopFailed = state.running && state.batch?.id === stopErrorId && !state.batch.stopRequested;
-  setNotice(stopFailed ? s("stopFailed") : requestError);
+  const results = currentResults(state);
+  const listFailed = accountList?.[0]?.id === "error" || results.some(row => row.id === "error");
+  const retained = listFailed && !busy && results.some(row => row.id !== "error");
+  setNotice(stopFailed ? s("stopFailed") : requestError || (retained ? s("keptResults") : ""));
   if (busy) rememberFocus();
-  render({ ...state, results: currentResults(state) }, busy || pending);
+  render({ ...state, results }, busy || pending);
   if (focusOnReady?.stopId != null && !$("stop").disabled) {
     if (focusOnReady.stopId === activeBatchId && document.hasFocus() && document.activeElement === document.body) {
       $("stop").focus();
@@ -351,7 +360,7 @@ async function refresh() {
   const ticket = ++generation;
   let state;
   try {
-    state = await send({ type: "doctor.status" });
+    state = await send({ type: "doctor.status", rosterVersion });
     if (!Array.isArray(state?.results)) throw new Error();
   } catch {
     if (ticket !== generation) return;
@@ -367,15 +376,24 @@ async function refresh() {
   }
   if (ticket !== generation) return;
   let busy = Boolean(state.running || state.runningOne);
+  const listError = state.results.find(row => row.id === "error");
+  if (accountList && Array.isArray(state.accounts)) {
+    accountList = state.accounts;
+    rosterVersion = state.rosterVersion;
+    // A fresh list satisfies an idle retry. A queue that dropped a changed
+    // account only knows the old selection is invalid, so finish the lookup.
+    if (state.rosterIncomplete) refreshRoster ??= "afterCheck";
+    else if (refreshRoster === "retry" && !listError) refreshRoster = null;
+  }
   // Keep progress and Stop live while the opening roster is in flight.
   if (!accountList && state.running && state.batch) {
     showStatus(state, true);
     scheduleRefresh(350);
   }
   // Do not wait for the same list again immediately after failure or stop.
-  const listError = state.results.find(row => row.id === "error");
   const stoppedReading = state.batch?.stopRequested && state.batch.total === null;
-  if (accountList && !busy && refreshRoster === "afterCheck" && (listError || stoppedReading)) {
+  const deferRead = (!refreshRoster && listError) || (refreshRoster === "afterCheck" && (listError || stoppedReading));
+  if (accountList && !busy && deferRead) {
     if (listError && accountList[0]?.id === "error") accountList = [listError];
     refreshRoster = "retry";
   } else if (!accountList || (!busy && refreshRoster)) {
@@ -391,6 +409,7 @@ async function refresh() {
     }
     const accounts = snapshot?.accounts ?? snapshot;
     accountList = Array.isArray(accounts) ? accounts : [{ id: "error", name: s("unavailable") }];
+    rosterVersion = snapshot?.rosterVersion;
     refreshRoster = accountList[0]?.id === "error" ? "retry" : null;
   }
   if (busy) refreshRoster = "afterCheck";
@@ -467,7 +486,7 @@ async function requestCheck(id, revision, targets) {
     requestError = s("submissionFailed");
   } finally {
     pending = false;
-    refreshRoster = reply?.targetChanged ? "retry" : "afterCheck";
+    refreshRoster = reply?.targetChanged ? "selection" : "afterCheck";
     clearTimeout(pollTimer);
     await refresh();
   }

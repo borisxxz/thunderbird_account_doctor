@@ -113,7 +113,35 @@ async function exercise(target, changed) {
     return { width: root.clientWidth, fits: line.textContent.includes(detail) &&
       line.clientWidth > 0 && line.scrollWidth <= line.clientWidth && root.scrollWidth <= root.clientWidth };
   }
-  if (target) {
+  if (target === "observe") {
+    // Load a separate copy of the popup against the same background. The
+    // original stays open and misses the entire offline check.
+    const find = (page, email) => page?.querySelector('button[aria-label="Check ' + email + '"]');
+    const stale = find(doc, "queued@example.invalid");
+    if (!stale) throw new Error("missing original account");
+    const peer = doc.createElement("iframe");
+    peer.hidden = true;
+    peer.src = doc.documentURI;
+    doc.body.appendChild(peer);
+    try {
+      const updated = () => find(peer.contentDocument, "peer@example.invalid");
+      for (let i = 0; i < 150 && !updated(); i++) await pause(20);
+      const button = updated();
+      if (!button || button.disabled) throw new Error("second popup unavailable");
+      button.click();
+      for (let i = 0; i < 150 && updated()?.disabled !== false; i++) await pause(20);
+      if (peer.contentDocument.getElementById("failed")?.textContent !== "1") {
+        throw new Error("missing failure in second popup");
+      }
+    } finally {
+      peer.remove();
+    }
+    stale.focus();
+    await win.refresh();
+    if (find(doc, "queued@example.invalid") || !find(doc, "peer@example.invalid") ||
+        get("retry").hidden || get("retry").textContent !== "Retry failed (1)" ||
+        doc.activeElement !== get("run")) throw new Error("stale panel after status refresh");
+  } else if (target) {
     const retry = target === "retry" || target === "stopRetry";
     const all = target === "all" || target === "stopAll";
     const find = () => retry ? get("retry") : all ? get("run") : doc.querySelector('button[data-account="' + target + '"]');
@@ -215,6 +243,13 @@ async function panel() {
       check(account.incomingServer.type === "pop3" && account.defaultIdentity.email === "changed@example.invalid");
       account.defaultIdentity.email = "queued@example.invalid";
       return await inspect(null);
+    }
+    if (options.target === "observe") {
+      const before = await inspect(null);
+      const pop = [...accounts.accounts].find(a => a.incomingServer.type === "pop3");
+      check(Services.io.offline && before.results?.[pop.key]?.state === "ok" &&
+        pop.defaultIdentity.email === "queued@example.invalid");
+      pop.defaultIdentity.email = "peer@example.invalid";
     }
     if (options.changeEmail) {
       // Leave the popup open while the parent changes the synthetic identity.

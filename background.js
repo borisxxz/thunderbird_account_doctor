@@ -29,6 +29,7 @@ let state = { running: false, runningOne: null, startedAt: 0, batch: null, resul
 let nextBatchId = 0, batchController = null;
 let latestRead = 0, lastSuccessfulRead = 0;
 let roster = new Map();
+let rosterVersion = 0, rosterIncomplete = false;
 
 function pauseBetweenChecks(signal) {
   return new Promise(resolve => {
@@ -80,6 +81,8 @@ async function readAccounts(signal) {
   // invalidate results. A failed read says nothing about account removal.
   if (request > lastSuccessfulRead) {
     roster = snapshot;
+    rosterVersion++;
+    rosterIncomplete = false;
     lastSuccessfulRead = request;
     const results = state.results.filter(row =>
       row.id === 'error' ? request < latestRead : isCurrent(row));
@@ -147,12 +150,12 @@ async function checkAccount({ rootName, ...info }, queued = false, signal) {
   if (queued) {
     // The panel may have closed minutes ago. Recheck only this target, not
     // the full roster or its subfolders, before handing its ID to the probe.
-    let matches;
+    let current;
     try {
       const live = await withDeadline(messenger.accounts.get(info.id, false), 10000, 'accountTimeout', signal);
       signal.throwIfAborted();
       if (live !== null && (live?.id !== info.id || !live.type)) throw new Error(s('missing'));
-      matches = live && accountInfo(live).revision === info.revision;
+      current = live && accountInfo(live);
     } catch (error) {
       // No probe was sent. Stopping a retry leaves its original failure
       // available, unless a newer roster has already retired this row.
@@ -161,9 +164,12 @@ async function checkAccount({ rootName, ...info }, queued = false, signal) {
       return false;
     }
     if (!isCurrent(row)) return false;
-    if (!matches) {
+    if (current?.revision !== info.revision) {
       // Retire the original selection even if the old name returns later.
       roster.delete(info.id);
+      rosterVersion++;
+      // A replacement needs a full list read before it can be selected.
+      if (current) rosterIncomplete = true;
       finish(null);
       return false;
     }
@@ -207,8 +213,9 @@ async function runQueue(failed, signal) {
     accounts = await readAccounts(signal);
   } catch (error) {
     if (!signal.aborted) {
-      const retained = failed ? state.results : [];
-      state = { ...state, batch: null, results: [...retained, listFailure(error)] };
+      // No check started. Another panel may already have retired some
+      // results during the lookup, so keep only what is still current.
+      state = { ...state, batch: null, results: [...state.results, listFailure(error)] };
     }
     return;
   }
@@ -290,17 +297,26 @@ async function runOne(accountId, revision) {
   return state;
 }
 
+function panelAccounts() {
+  return Array.from(roster.values(), ({ rootName, ...info }) => info);
+}
+
 async function listAccounts(includeStatus) {
+  const previousRequest = latestRead;
   let accounts;
   try {
     await readAccounts();
-    accounts = Array.from(roster.values(), ({ rootName, ...info }) => info);
   } catch (error) {
-    accounts = [{ id: 'error', name: errorDetail(error), hasMail: false }];
+    // A newer lookup can supply the opening list before this one fails.
+    // Never use a list from before the failed request to hide its error.
+    if (!includeStatus || lastSuccessfulRead <= previousRequest || rosterIncomplete) {
+      accounts = [{ id: 'error', name: errorDetail(error), hasMail: false }];
+    }
   }
+  accounts ??= panelAccounts();
   // The panel needs the results after reconciliation, even if a long lookup
   // overlapped a probe. Keep the plain list for callers requesting only that.
-  return includeStatus ? { accounts, ...state } : accounts;
+  return includeStatus ? { accounts, rosterVersion, ...state } : accounts;
 }
 
 messenger.runtime.onMessage.addListener((msg) => {
@@ -316,6 +332,11 @@ messenger.runtime.onMessage.addListener((msg) => {
     case 'doctor.runOne':
       return runOne(msg.accountId, msg.revision);
     case 'doctor.status':
+      // A complete check in another window can fit between two polls.
+      // Return the matching roster only when this panel's copy is stale.
+      if (msg.rosterVersion != null && msg.rosterVersion !== rosterVersion) {
+        return Promise.resolve({ accounts: panelAccounts(), rosterVersion, rosterIncomplete, ...state });
+      }
       return Promise.resolve(state);
     default:
       return undefined;
