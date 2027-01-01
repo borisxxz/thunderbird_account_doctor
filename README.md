@@ -76,7 +76,7 @@ python test/package-check.py
 
 第一条命令运行离线模拟测试和升级清单检查。第二条命令使用 Python 3 和 npx 在临时目录按渠道分别打包，首次运行需下载 web-ext 8。脚本检查 ZIP 名称、XPI 内容、CRC、更新地址、插件 ID 和版本，退出后删除临时包。不会安装插件或操作真实邮箱。
 
-可运行 `node --test test/batch.test.mjs test/session.test.mjs`，用合成账户联测面板、后台和探测接口。测试覆盖批量进度、停止检测、重试失败账户、删户、改名、协议变化、名单读取失败、并发读取和超时后的迟到回调。要在 Thunderbird 中核对实际收件箱数量、文件夹和服务器记录，按 [IMAP 与 POP3 隔离验收](test/protocol/README.md)运行。
+可运行 `node --test test/batch.test.mjs test/session.test.mjs test/popup.test.mjs`，用合成账户联测面板、后台和探测接口。测试覆盖批量进度、停止检测、重试失败账户、删户、改名、协议变化、名单读取失败时保留结果、多个面板同步、键盘焦点和超时后的迟到回调。要在 Thunderbird 中核对实际收件箱数量、文件夹和服务器记录，按 [IMAP 与 POP3 隔离验收](test/protocol/README.md)运行。
 
 发布中断演练 `python3 test/mirror-feed.test.py` 依赖 Linux 的 Bash、Git 钩子和目录结构，在 Windows 上请在 WSL 运行此项。实际同步命令仍可直接使用 PowerShell。
 
@@ -84,11 +84,11 @@ python test/package-check.py
 
 两站发布完成后，在仓库根目录运行 `python -I -B test/public-updates.py`。脚本通过 HTTPS 直连两站，在临时目录核对更新清单、下载链接、XPI 的版本、ID、权限和更新源。它用 [验收记录](test/windows/addons.json) 中的 `doctor.current` 校验两个渠道的 SHA-256，再比较三个 XPI 的运行文件，检查两站 ZIP 与各自渠道的 XPI 是否逐字节一致。无需令牌，不启动 Thunderbird。若本地版本、CNB 清单或验收记录尚未同步，检查会失败。
 
-2027-01-01 复核通过。[GitHub](https://github.com/borisxxz/thunderbird_account_doctor/releases/tag/v0.0.13) 和 [CNB](https://cnb.cool/boris007/thunderbird_account_doctor/-/releases/tag/v0.0.13) 的更新源均提供 0.0.13。三个 XPI 的运行文件都与发布标签一致。两站分别构建的 CNB 版 XPI 时间戳和整包哈希不同，包内 13 个条目内容逐字节相同。
+2027-01-01 复核通过。[GitHub](https://github.com/borisxxz/thunderbird_account_doctor/releases/tag/v0.0.14) 和 [CNB](https://cnb.cool/boris007/thunderbird_account_doctor/-/releases/tag/v0.0.14) 的更新源均提供 0.0.14。三个 XPI 的运行文件都与发布标签一致。两站分别构建的 CNB 版 XPI 时间戳和整包哈希不同，包内 13 个条目内容逐字节相同。
 
 ### 已验证范围与待办
 
-0.0.13 的两个渠道候选包均在 Linux 版 Thunderbird 153.9.0 ESR 和 162.0 中通过了从文件安装、重启和隔离协议验收。四组重启后扩展均已启用，版本、权限和更新地址正确。停止全量检测后重开面板，进度和结果仍保留。仅重试失败账户时，在 1 / 2 停止后再次重试，只连接了剩余的 POP3 账户。正式包的运行文件与候选包一致。
+0.0.14 两个渠道的候选包在 Linux 版 Thunderbird 153.9.0 ESR 和 162.0 上均通过了从文件安装、重启和隔离协议验收。四组重启后扩展均保持启用，版本、权限和更新地址正确。模拟全量检测读取名单失败时，原结果、时间和重试按钮均保留。另用两个独立扩展窗口验证，第二个窗口离线检测失败、联机后手动重试成功，原窗口均在下次轮询时同步结果并恢复键盘焦点。正式包的运行文件与候选包一致。
 
 Windows x64 的 [Thunderbird 153.9.0 ESR](https://github.com/borisxxz/thunderbird_account_doctor/actions/runs/52124615047) 和 [162.0](https://github.com/borisxxz/thunderbird_account_doctor/actions/runs/52124504966) 都通过了两个渠道的 0.0.11 新装、0.0.10 → 0.0.11 原位升级及重启检查。测试使用本地合成账户，确认能跳过本地账户、报告不存在的账户并继续检测。可按[共享验收说明](test/windows/README.md)选择 `target=doctor` 复测。
 

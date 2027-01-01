@@ -68,17 +68,17 @@ CNB 的 ESR 组在冷启动时有一份空配置提前触发了定时器。脚�
 
 ## 复测
 
-以下命令对应[当前验收记录](../windows/addons.json)中的 0.0.12 → 0.0.13。本次发布仅复核了公开附件与更新清单，未重新执行定时升级。先在仓库根目录执行 `python -I -B test/public-updates.py`，确认两站当前清单、包和本地验收记录匹配。若已发布新版本，应先复核新旧版本及摘要。运行 `python -I -B test/scheduled/test_scheduled.py` 可离线检查事件顺序、下载结果、渠道限制和拒绝错误安装包等条件。
+以下命令对应[当前验收记录](../windows/addons.json)中的 0.0.13 → 0.0.14。本次发布仅复核了公开附件与更新清单，未重新执行定时升级。先在仓库根目录执行 `python -I -B test/public-updates.py`，确认两站当前清单、包和本地验收记录匹配。若已发布新版本，应先复核新旧版本及摘要。运行 `python -I -B test/scheduled/test_scheduled.py` 可离线检查事件顺序、下载结果、渠道限制和拒绝错误安装包等条件。
 
-联机复测使用 Linux 上的系统 Python 3.10、Bubblewrap 0.6.1 和独立网络命名空间。分别下载 [GitHub 旧版](https://github.com/borisxxz/thunderbird_account_doctor/releases/download/v0.0.12/account_doctor-0.0.12-github.xpi) 和 [CNB 旧版](https://cnb.cool/boris007/thunderbird_account_doctor/-/releases/download/v0.0.12/account_doctor-0.0.12-cnb.xpi)，用 `doctor.previous` 校验后再使用。看到各版本对应的 `PASS` 且进程退出码为 0 才算通过。若更新源变化、响应不完整、定时事件缺失、安装或重启校验失败，应保留失败记录，用全新配置复测。
+联机复测使用 Linux 上的系统 Python 3.10、Bubblewrap 0.6.1 和独立网络命名空间。分别下载 [GitHub 旧版](https://github.com/borisxxz/thunderbird_account_doctor/releases/download/v0.0.13/account_doctor-0.0.13-github.xpi) 和 [CNB 旧版](https://cnb.cool/boris007/thunderbird_account_doctor/-/releases/download/v0.0.13/account_doctor-0.0.13-cnb.xpi)，用 `doctor.previous` 校验后再使用。看到各版本对应的 `PASS` 且进程退出码为 0 才算通过。若更新源变化、响应不完整、定时事件缺失、安装或重启校验失败，应保留失败记录，用全新配置复测。
 
 ### Linux 客户端
 
 按 [Linux 客户端准备说明](../protocol/README.md)核对 Mozilla 归档摘要并解压 Thunderbird。这里只需客户端运行库，无需 Dovecot。若使用解压的库目录，可在命令末尾加 `--deps /path/to/unpacked-packages`。逐个版本执行以下命令。
 
 ```bash
-/usr/bin/python3 -I -B test/scheduled/run.py /path/to/thunderbird github /path/to/account_doctor-0.0.12-github.xpi
-/usr/bin/python3 -I -B test/scheduled/run.py /path/to/thunderbird cnb /path/to/account_doctor-0.0.12-cnb.xpi
+/usr/bin/python3 -I -B test/scheduled/run.py /path/to/thunderbird github /path/to/account_doctor-0.0.13-github.xpi
+/usr/bin/python3 -I -B test/scheduled/run.py /path/to/thunderbird cnb /path/to/account_doctor-0.0.13-cnb.xpi
 ```
 
 ### Linux 每日轮询
@@ -87,7 +87,7 @@ CNB 的 ESR 组在冷启动时有一份空配置提前触发了定时器。脚�
 
 ```bash
 tb=/path/to/thunderbird
-/usr/bin/python3 -I -B test/scheduled/daily.py start "$tb" github /path/to/account_doctor-0.0.12-github.xpi
+/usr/bin/python3 -I -B test/scheduled/daily.py start "$tb" github /path/to/account_doctor-0.0.13-github.xpi
 ```
 
 `start` 完成首次升级和重启后退出。首次检查时间与最早复查时间按 UTC 输出。在同一台 Linux 主机、同一用户下，把 `id` 换成上一步的编号，使用同一版客户端。
