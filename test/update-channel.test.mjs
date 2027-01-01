@@ -36,8 +36,19 @@ test('both release recipes keep the expected update feed and filename', () => {
   assert.ok(github.includes('/releases/download/${TAG}/' + base + '-${VER}-github.xpi'));
   for (const recipe of [github, cnbRecipe]) {
     assert.ok(recipe.includes(base + '-${VER}-cnb.xpi'));
-    assert.ok(recipe.includes('"test/"'));
-    assert.ok(recipe.includes('"updates-cnb.json"'));
+  }
+});
+
+test('every build excludes handoff documents, tests and the update feed', () => {
+  for (const file of ['.github/workflows/release.yml', '.cnb.yml']) {
+    const builds = read(file).match(/\bweb-ext(?:@\S+)? build\b[^\r\n]*/g) ?? [];
+    assert.equal(builds.length, 2, file);
+    for (const build of builds) {
+      const ignored = build.split('--ignore-files')[1] ?? '';
+      for (const path of ['AGENTS.md', '项目交接.md', 'test/', 'updates-cnb.json']) {
+        assert.ok(ignored.includes('"' + path + '"'), file + ' must exclude ' + path + ' in ' + build);
+      }
+    }
   }
 });
 

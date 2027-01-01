@@ -21,7 +21,7 @@ jobs:
         run: node --test test/*.test.mjs
 
       - name: Package zip
-        run: npx --yes web-ext@8 build --overwrite-dest --ignore-files "test/" "README*.md" "LICENSE" ".cnb.yml" "updates-cnb.json" ".github/"
+        run: npx --yes web-ext@8 build --overwrite-dest --ignore-files "test/" "README*.md" "AGENTS.md" "项目交接.md" "LICENSE" ".cnb.yml" "updates-cnb.json" ".github/"
 
       - name: Check annotated tags and fast-forward protection offline
         run: |
@@ -51,7 +51,7 @@ jobs:
 
           sed -i "s|https://github.com/${REPO}/releases/latest/download/updates.json|https://cnb.cool/${CNB_REPO}/-/git/raw/main/updates-cnb.json|" ../manifest.json
           cd ..
-          npx --yes web-ext@8 build --overwrite-dest --ignore-files "test/" "README*.md" "LICENSE" ".cnb.yml" "updates-cnb.json" ".github/"
+          npx --yes web-ext@8 build --overwrite-dest --ignore-files "test/" "README*.md" "AGENTS.md" "项目交接.md" "LICENSE" ".cnb.yml" "updates-cnb.json" ".github/"
           cd web-ext-artifacts
           cp "$ZIP" "account_doctor-${VER}-cnb.xpi"
           # Restore GitHub-flavored zip so GitHub Release's .zip keeps the GitHub update_url.
