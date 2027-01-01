@@ -3,23 +3,24 @@
 English | **[中文](./README.md)**
 
 ![Thunderbird](https://img.shields.io/badge/Thunderbird-121%2B-%230F8FFF?logo=thunderbird&logoColor=white)
-![Version](https://img.shields.io/badge/version-0.0.13-indigo)
+![Version](https://img.shields.io/badge/version-0.0.14-indigo)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 > One-click health check add-on for Thunderbird: checks IMAP inbox sync, POP3 login and response times.
 
-## In development (unreleased)
+## What's new in 0.0.14
 
-- If the account list fails to load or times out when you select **Check all accounts**, the panel explains why the check couldn't start. Valid results, timestamps and retry choices from this session stay visible. Once the list loads, you decide when to check again.
-- If another panel picks up an account change or completes a check, the next refresh brings the open panel's account list, totals and retry button up to date without connecting to a mailbox. If the focused retry button disappears, focus returns to **Check all accounts**.
+- If the account list fails to load or times out when you select **Check all accounts**, the panel shows the error and keeps valid results, timestamps and retry choices from this session. Once the list loads, you decide when to check again.
+- If another panel picks up an account change or completes a check, the next refresh updates the current panel's account list, totals and retry count without connecting to a mailbox.
+- If the account you selected is replaced or the retry button you're using disappears after the last failure clears, keyboard focus returns to **Check all accounts**.
+
+The extension ID, permissions and automatic updates on both channels stay the same.
 
 ## What's new in 0.0.13
 
 - **Track progress** during a full check or a retry. “12 / 30 processed” counts all accounts handled in this run, including those skipped, unverifiable or removed from the queue after a change. The totals above still reflect each account's latest result.
 - **Stop checking** prevents further connections. A check already in progress can finish or time out, and completed results stay visible. Progress and the stop button stay at the top as you scroll. Closing the panel leaves the check running. Reopen it to see progress or stop.
 - **Retry failed** shows how many accounts you can retry. It checks only the accounts listed as failed when you click, leaving out any that have changed or recovered. List errors, unchecked accounts and skipped accounts don't count. If you stop, the remaining failures stay available for another retry.
-
-The extension ID, permissions and automatic updates on both channels stay the same.
 
 ## What's new in 0.0.12
 
