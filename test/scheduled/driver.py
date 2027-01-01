@@ -17,6 +17,8 @@ PROFILE = Path('/tmp/qa/profile')
 TIMER = 'addon-background-update-timer'
 START = 'addons-background-update-start'
 COMPLETE = 'addons-background-update-complete'
+DAY = 86400
+SETTLE_MS = 5000
 
 
 class SetupTimerElapsed(RuntimeError):
@@ -46,8 +48,28 @@ def verify_schedule(events, timer):
         check(records[kind][1] == 200, 'missing final HTTP 200 response')
 
 
+def verify_followup(events, first, timer, early_seconds):
+    # Require one complete trace. A duplicate request or install is also a failure.
+    expected = (['ready', 'quiet'] if early_seconds else
+                ['ready', 'timer', START, 'feed', 'feed-response', COMPLETE, 'settled'])
+    check([row[0] for row in events] == expected, 'unexpected follow-up activity')
+    times = [row[1] for row in events]
+    check(times == sorted(times) and times[0] >= (first - 1) * 1000 and
+          events[0][2] == first > 0, 'follow-up did not start at the original timer')
+    due = first + DAY
+    if early_seconds:
+        check(timer == first == events[-1][2] and times[-1] < due * 1000 and
+              times[-1] - times[0] >= early_seconds * 1000, 'invalid pre-due observation')
+        return
+    # Thunderbird rounds its timer to the nearest second before notifying observers.
+    check(timer >= due and -500 <= times[1] - timer * 1000 < 2000 and
+          all(events[i][2] == timer for i in (1, 2, 5, 6)), 'invalid daily timer')
+    check(events[4][2] == 200 and times[-1] - times[-2] >= SETTLE_MS,
+          'daily feed or post-check observation incomplete')
+
+
 @contextmanager
-def session(api, exe, profile):
+def session(api, exe, profile, script_seconds=180):
     port = profile / 'MarionetteActivePort'
     port.unlink(missing_ok=True)
     if sys.platform == 'win32':
@@ -74,8 +96,9 @@ def session(api, exe, profile):
                     conn.makefile('rb') as stream:
                 command = api['Marionette'](conn, stream).command
                 command('WebDriver:NewSession', {'capabilities': {'alwaysMatch': {}}})
-                command('WebDriver:SetTimeouts', {'script': 180000})
+                command('WebDriver:SetTimeouts', {'script': script_seconds * 1000})
                 command('Marionette:SetContext', {'value': 'chrome'})
+                conn.settimeout(script_seconds + 20)
                 # A discarded cold start still needs a clean quit. Killing the
                 # parent can leave child processes holding the Windows profile.
                 elapsed = None
@@ -105,7 +128,7 @@ def create_profile(profile, host, port):
     (profile / 'user.js').write_text(''.join(f'user_pref("{k}", {json.dumps(v)});\n' for k, v in prefs.items()))
 
 
-def scenario(channel, api, *, exe, profile, previous, proxy):
+def scenario(channel, api, *, exe, profile, previous, proxy, first_timer=None, early_seconds=0):
     addon = api['ADDONS']['doctor']
     old, new = addon['previous'], addon['current']
     feed, asset = api['urls'](addon, channel, new['version'])
@@ -120,17 +143,19 @@ def scenario(channel, api, *, exe, profile, previous, proxy):
                   asset=asset, version=app['Version'], build=app['BuildID'], profile=profile.as_posix(),
                   os='WINNT' if sys.platform == 'win32' else 'Linux')
 
-    def inspect(command, phase, timer=0):
+    def inspect(command, phase, timer=0, script_seconds=180):
         answer = command('WebDriver:ExecuteAsyncScript', {
-            'script': script, 'args': [dict(params, phase=phase, timer=timer)],
-            'newSandbox': True, 'sandbox': 'default', 'scriptTimeout': 180000,
+            'script': script, 'args': [dict(params, phase=phase, timer=timer,
+                                            earlySeconds=early_seconds, settleMs=SETTLE_MS)],
+            'newSandbox': True, 'sandbox': 'default', 'scriptTimeout': script_seconds * 1000,
             'line': 1, 'filename': 'scheduled-update-observer.js',
         })
         data = answer.get('value', answer)
         check(isinstance(data, dict), 'no client observation')
         for name, ms, value in data['events']:
-            check(name in ('ready', 'timer', START, COMPLETE, 'feed', 'feed-response',
-                           'xpi', 'xpi-response', 'installed') and type(value) is int, 'unknown event')
+            check(name in ('ready', 'timer', START, COMPLETE, 'feed', 'feed-response', 'xpi',
+                           'xpi-response', 'installed', 'download', 'quiet', 'settled') and
+                  type(ms) is int and type(value) is int, 'unknown event')
             print(stamp(ms), name, value, flush=True)
         if not data['ok']:
             stage = data.get('stage')
@@ -142,33 +167,45 @@ def scenario(channel, api, *, exe, profile, previous, proxy):
             raise RuntimeError('client assertion at ' + phase + '/' + stage)
         if phase == 'scheduled':
             verify_schedule(data['events'], data['timer'])
+        elif phase == 'followup':
+            verify_followup(data['events'], timer, data['timer'], early_seconds)
         return data['timer']
 
     def confirm(release):
         expected = dict(id=addon['id'], version=release['version'], sha256=release[channel])
         api['registry'](profile, {'doctor': expected})
 
-    check(hashlib.sha256(previous.read_bytes()).hexdigest() == old[channel], 'previous XPI changed')
-    create_profile(profile, *proxy)
-    with session(api, exe, profile) as command:
-        inspect(command, 'empty')
-        result = command('Addon:Install', {'path': str(previous), 'temporary': False})
-        check(result in (addon['id'], {'value': addon['id']}), 'wrong add-on')
-        inspect(command, 'previous')
+    if first_timer is None:
+        check(hashlib.sha256(previous.read_bytes()).hexdigest() == old[channel], 'previous XPI changed')
+        create_profile(profile, *proxy)
+        with session(api, exe, profile) as command:
+            inspect(command, 'empty')
+            result = command('Addon:Install', {'path': str(previous), 'temporary': False})
+            check(result in (addon['id'], {'value': addon['id']}), 'wrong add-on')
+            inspect(command, 'previous')
+            confirm(old)
         confirm(old)
-    confirm(old)
-    print('Permanent install verified', old['version'], old[channel], flush=True)
-    with session(api, exe, profile) as command:
-        confirm(old)
-        print('Waiting for default timer', TIMER, flush=True)
-        timer = inspect(command, 'scheduled')
+        print('Permanent install verified', old['version'], old[channel], flush=True)
+        with session(api, exe, profile) as command:
+            confirm(old)
+            print('Waiting for default timer', TIMER, flush=True)
+            timer = inspect(command, 'scheduled')
+            confirm(new)
+    else:
         confirm(new)
+        remaining = max(0, first_timer + DAY - int(time.time()))
+        timeout = early_seconds + 60 if early_seconds else remaining + 480
+        with session(api, exe, profile, timeout) as command:
+            print('Watching installed version from timer', first_timer, flush=True)
+            timer = inspect(command, 'followup', first_timer, timeout)
+            confirm(new)
     confirm(new)
     with session(api, exe, profile) as command:
         inspect(command, 'restarted', timer)
         confirm(new)
         print(stamp(time.time() * 1000), 'active after restart', new['version'], new[channel], flush=True)
     confirm(new)
+    return timer
 
 
 def main():

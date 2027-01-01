@@ -9,7 +9,13 @@ const key = "app.update.lastUpdateTime.addon-background-update-timer";
 const lastCheck = () => prefs.getIntPref(key, 0);
 const pause = ms => new Promise(resolve => main.setTimeout(resolve, ms));
 const events = [];
-const record = (name, value = 0) => events.push([name, Date.now(), value]);
+const followup = opts.phase === "followup";
+let wake;
+function record(name, value = 0) {
+  events.push([name, Date.now(), value]);
+  if (wake && (opts.earlySeconds || name === "addons-background-update-complete" ||
+               name === "xpi" || name === "download" || name === "installed")) wake();
+}
 let stage = "guard";
 
 function check(condition) {
@@ -53,7 +59,34 @@ async function verify(version) {
   throw new Error("extension inactive");
 }
 
+async function waitForFollowup() {
+  // Keep all observers attached across the wait, without polling the client.
+  const due = (opts.timer + prefs.getIntPref("extensions.update.interval")) * 1000;
+  const limit = opts.earlySeconds ? opts.earlySeconds * 1000 + 100 :
+    Math.max(0, due - Date.now()) + 360000;
+  let timeout;
+  try {
+    await new Promise(resolve => {
+      wake = resolve;
+      timeout = main.setTimeout(resolve, limit);
+    });
+  } finally {
+    wake = null;
+    main.clearTimeout(timeout);
+  }
+  if (opts.earlySeconds) {
+    check(events.length === 1 && Date.now() < due);
+    record("quiet", lastCheck());
+  } else {
+    check(events.some(e => e[0] === "addons-background-update-complete"));
+    // A background check can complete before a download or install does.
+    await pause(opts.settleMs + 100);
+    record("settled", lastCheck());
+  }
+}
+
 async function observe() {
+  const releases = opts.asset.split("/releases/download/")[0] + "/releases/download/";
   const topics = ["addons-background-update-start", "addons-background-update-complete",
     "http-on-modify-request", "http-on-examine-response"];
   const observer = (item, topic) => {
@@ -64,7 +97,9 @@ async function observe() {
     } else {
       const channel = item.QueryInterface(Ci.nsIHttpChannel);
       const url = channel.originalURI.spec;
-      const kind = url === opts.feed ? "feed" : url === opts.asset ? "xpi" : null;
+      const packageRequest = url === opts.asset ||
+        (followup && url.startsWith(releases) && /\.xpi(?:[?#]|$)/i.test(url));
+      const kind = url === opts.feed ? "feed" : packageRequest ? "xpi" : null;
       if (!kind) return;
       // Follow redirects by their original URI. Never log signed CDN URLs.
       if (topic === "http-on-modify-request") {
@@ -75,8 +110,13 @@ async function observe() {
     }
   };
   const installs = {
+    onDownloadStarted(install) {
+      if (followup && (install.existingAddon?.id === opts.id || install.addon?.id === opts.id)) {
+        record("download");
+      }
+    },
     onInstallEnded(install, addon) {
-      if (addon.id === opts.id && addon.version === opts.current) record("installed");
+      if (addon.id === opts.id && (followup || addon.version === opts.current)) record("installed");
     }
   };
   stage = "observe";
@@ -85,6 +125,11 @@ async function observe() {
   AddonManager.addInstallListener(installs);
   try {
     record("ready", lastCheck());
+    if (followup) {
+      check(lastCheck() === opts.timer);
+      await waitForFollowup();
+      return;
+    }
     for (let i = 0; i < 600; i++) {
       if (events.some(e => e[0] === "installed") &&
           events.some(e => e[0] === "addons-background-update-complete")) return;
@@ -101,14 +146,14 @@ async function observe() {
 async function run() {
   guard();
   stage = "previous timer";
-  if (opts.phase === "restarted") check(lastCheck() === opts.timer && opts.timer > 0);
+  if (opts.phase === "restarted" || followup) check(lastCheck() === opts.timer && opts.timer > 0);
   else check(!prefs.prefHasUserValue(key) && lastCheck() === 0);
   if (opts.phase === "empty") {
     check(!(await AddonManager.getAddonByID(opts.id)));
   } else if (opts.phase === "previous") {
     await verify(opts.previous);
-  } else if (opts.phase === "scheduled") {
-    await verify(opts.previous);
+  } else if (opts.phase === "scheduled" || followup) {
+    await verify(followup ? opts.current : opts.previous);
     await observe();
     guard();
     await verify(opts.current);

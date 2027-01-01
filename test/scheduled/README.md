@@ -1,6 +1,6 @@
 # 双渠道定时更新验收
 
-验证已发布的账户体检插件能否在 Thunderbird 的首次定时检查中从 0.0.10 升级到 0.0.11。每次只装一个渠道的旧版 XPI。新版由 Thunderbird 从该渠道的公网更新源下载，测试目录不提供新版文件。整个过程不创建邮件账户。
+首次检查验证 Thunderbird 能否从对应的公网渠道把账户体检从 0.0.10 升级到 0.0.11。每组只安装一个渠道的旧版 XPI，测试目录不提供新版文件。Linux 另有[每日轮询复测](#linux-每日轮询)，用升级后的同一份配置检查下一次自然调度。整个过程不创建邮件账户。
 
 ## 验收记录
 
@@ -60,7 +60,11 @@ CNB 的 ESR 组在冷启动时有一份空配置提前触发了定时器。脚�
 3. 按原始 URL 关联重定向，分别核对清单和 XPI 最终返回 HTTP 200。后台检查结束时 XPI 可能仍在下载，因此同时要求观察到目标版本的安装完成事件。可对照 Mozilla 的 [AddonManager 实现](https://searchfox.org/firefox-main/source/toolkit/mozapps/extensions/AddonManager.sys.mjs)。
 4. 第三次启动再次检查版本、更新源、扩展运行状态、启用标志和上次检查时间。核对安装文件与 `doctor.current` 中该渠道的 SHA-256 一致。三次启动均须正常退出。
 
-本项只验证新配置的首次定时更新。未修改上次检查时间、缩短检查周期、手动调用检查接口或回放清单。Windows 的结果限于上述服务器版本，尚未在 Windows 10 或 11 上复测。后续按天轮询和未发布开发版的升级路径均未覆盖。[Windows 文件安装和升级](../windows/README.md)另行记录。
+上述八组结果只覆盖首次定时更新。未修改上次检查时间、缩短检查周期、手动调用检查接口或回放清单。Windows 的结果限于上述服务器版本，尚未在 Windows 10 或 11 上复测。未发布开发版的升级路径仍待验证。[Windows 文件安装和升级](../windows/README.md)另行记录。
+
+### Linux 升级后的观察记录
+
+2027-01-01 用两版客户端各建两份隔离配置，再次从两个渠道完成首次升级。四组的首次定时器均记为北京时间 07:55:26，默认周期为 86,400 秒。每组随后分别观察 70 秒和 420 秒。各观察窗口内均未出现新的检查、清单请求、XPI 下载或安装，重启后仍启用对应渠道的 0.0.11，摘要与首次检查时间不变。**下一次每日检查仍待实测**，上述窗口只覆盖到期前的行为。
 
 ## 复测
 
@@ -76,6 +80,31 @@ CNB 的 ESR 组在冷启动时有一份空配置提前触发了定时器。脚�
 /usr/bin/python3 -I -B test/scheduled/run.py /path/to/thunderbird github /path/to/account_doctor-0.0.10-github.xpi
 /usr/bin/python3 -I -B test/scheduled/run.py /path/to/thunderbird cnb /path/to/account_doctor-0.0.10-cnb.xpi
 ```
+
+### Linux 每日轮询
+
+单次复测的 `run.py` 退出时会清理配置。要测首次升级后的下一次检查，从一开始就用 [daily.py](daily.py)。每个客户端和渠道分别运行 `start`，保存最后一行 `PENDING` 后的 24 位十六进制编号。以下以 GitHub 为例，测 CNB 时同时换成 `cnb` 与该渠道的旧包。需要解压运行库时，在 `start` 和 `watch` 命令末尾都加上相同的 `--deps` 参数。
+
+```bash
+tb=/path/to/thunderbird
+/usr/bin/python3 -I -B test/scheduled/daily.py start "$tb" github /path/to/account_doctor-0.0.10-github.xpi
+```
+
+`start` 完成首次升级和重启后退出。首次检查时间与最早复查时间按 UTC 输出。在同一台 Linux 主机、同一用户下，把 `id` 换成上一步的编号，使用同一版客户端。
+
+```bash
+id=0123456789abcdef01234567
+/usr/bin/python3 -I -B test/scheduled/daily.py status "$tb" "$id"
+/usr/bin/python3 -I -B test/scheduled/daily.py watch "$tb" "$id"
+```
+
+- `status` 检查配置、客户端、安装包和保存的时间，不启动 Thunderbird。每个编号一次只允许一个进程使用。
+- `watch` 可在到期前启动并保持前台运行，也可到期后启动，等待客户端自行检查。到期时间由首次检查时间加默认周期计算，实际请求可能更晚。中途无需让 `start` 进程常驻。应在复查前后再次核对公网版本。若站点已发布新版，这组“无新版”验收条件不再适用。
+- 要单独观察到期前的行为，可在完整复查前运行 `watch "$tb" "$id" --early 70`。时长至少 60 秒，结束后距到期须留出 90 秒以上。未发生提前检查且重启通过时仍输出 `PENDING`，须用同一编号再运行不带 `--early` 的 `watch`。
+- 完整复查要求出现新的定时器时间、后台检查开始、对应清单的 GET、最终 HTTPS 200 与检查结束。随后继续监听至少 5 秒。任何目标 XPI 请求、下载、安装或重复检查都不能通过。退出后再重启，复核上次检查时间已推进至少 86,400 秒，版本、启用状态、更新源、安装文件和摘要均符合预期。只有 `PASS` 且退出码为 0 才算通过。
+- 每份配置存放在仅所属用户可访问的 `/var/tmp/doctor-daily-<编号>` 中，通过后自动清理。中断或失败时保留终端记录，先用 `status` 复核。配置有变化时不要改写时间或检查记录来继续。确认放弃时，用 `/usr/bin/python3 -I -B test/scheduled/daily.py discard "$id"` 清理该份配置。
+
+离线测试使用 `/usr/bin/python3 -I -B test/scheduled/test_daily.py` 和 `node --test test/daily-update.test.mjs`。测试覆盖事件缺失、重复下载、提前触发、配置变更和清理等条件。模拟事件不计入客户端实测。
 
 ### Windows 客户端
 
@@ -124,4 +153,4 @@ echo %ERRORLEVEL%
 - Linux 版 Thunderbird 或整个 Windows 虚拟机在 Bubblewrap 的临时网络命名空间内运行。Windows 来宾通过 `10.0.2.2:38443` 连接该命名空间的回环代理，控制台仅使用私有 Unix 套接字。宿主不挂入个人配置、桌面会话或系统账户库。
 - 客户端以无界面模式启动。Marionette 只在隔离环境中使用。关闭它默认应用的测试偏好，避免它禁用扩展自动更新。扩展签名设置保持默认。
 - 宿主侧只允许所选渠道的 HTTPS CONNECT 请求到 443 端口。GitHub 允许 `github.com` 和 `release-assets.githubusercontent.com`，CNB 允许 `cnb.cool` 和 `asset.cnb.cool`。若环境中已设置 `https_proxy` 或 `HTTPS_PROXY`，只接受无需认证的 `http://127.0.0.1:端口`。TLS 由客户端与站点建立，脚本不解密流量，也不记录签名下载地址。
-- Linux 测试配置存放在临时文件系统中，Windows 测试配置只写入虚拟机临时层，每组独立清理。脚本不接受个人配置路径、密码或令牌，不改系统代理、证书或更新源，不执行发布。
+- Linux 单次复测配置存放在临时文件系统中。每日轮询仅挂入该编号的独立测试主目录，检查记录留在隔离环境外。Windows 测试配置只写入虚拟机临时层。脚本不接受个人配置路径、密码或令牌，不改系统代理、证书或更新源，不执行发布。
