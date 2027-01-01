@@ -10,12 +10,19 @@ const implSource = read('api/SyncProbe/implementation.js');
 
 export const main = { id: 'a', type: 'imap', rootFolder: { id: 'root-a' }, name: 'A' };
 
-export function sandbox({ list = async () => [main], sync = async () => {} } = {}) {
-  const timers = new Map(), calls = [], folders = [];
+export function sandbox({
+  list = async () => [main],
+  get = async id => (await list(false)).find(a => a.id === id) ?? null,
+  sync = async () => {},
+} = {}) {
+  const timers = new Map(), calls = [], folders = [], lookups = [];
   let listener;
   const messenger = {
     runtime: { onMessage: { addListener(fn) { listener = fn; } } },
-    accounts: { list },
+    accounts: { list, get(id, subFolders) {
+      lookups.push([id, subFolders]);
+      return get(id, subFolders);
+    } },
     folders: {
       async getSubFolders() {
         folders.push('enumerated');
@@ -35,7 +42,7 @@ export function sandbox({ list = async () => [main], sync = async () => {} } = {
     clearTimeout(cb) { timers.delete(cb); },
   });
   return {
-    calls, folders, timers, sendMessage: listener,
+    calls, folders, timers, lookups, sendMessage: listener,
     send(type, accountId) { return listener({ type: 'doctor.' + type, accountId }); },
     async expire(ms) {
       await new Promise(resolve => setImmediate(resolve));

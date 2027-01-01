@@ -14,6 +14,8 @@ const STRINGS = {
     unavailable: "Check status unavailable. Reopen this panel or try again.",
     submissionFailed: "Could not confirm the check. Verify the result before retrying.",
     targetChanged: "The account changed or was removed. No check ran. Please choose again.",
+    selectionChanged: "The selected account changed or was removed. Please choose again.",
+    unverified: "Could not verify the account. Not checked. Please retry.",
     checkName: "Check {name}",
     lastRun: "Last check: {ago}",
     justNow: "just now",
@@ -38,6 +40,8 @@ const STRINGS = {
     unavailable: "暂时无法读取检测状态，请重新打开面板或稍后重试。",
     submissionFailed: "未能确认检测是否完成，请核对结果后再试。",
     targetChanged: "账户已变更或移除，本次未检测。请重新选择。",
+    selectionChanged: "所选账户已变更或移除，请重新选择。",
+    unverified: "无法核对账户，本次未检测。请重试。",
     checkName: "检测 {name}",
     lastRun: "上次检测：{ago}",
     justNow: "刚刚",
@@ -119,7 +123,7 @@ function makeRow({ dot, name, detail, ms, id, revision, busy, checking }) {
     btn.className = "one";
     btn.type = "button";
     btn.textContent = checking ? s("running") : s("checkOne");
-    btn.dataset.account = id;
+    Object.assign(btn.dataset, { account: id, revision: String(revision ?? "") });
     btn.setAttribute("aria-label", s("checkName", { name }));
     btn.disabled = Boolean(busy);
     btn.addEventListener("click", () => requestCheck(id, revision));
@@ -140,7 +144,7 @@ function renderResultRow(r, busy) {
   const dot = document.createElement("span");
   dot.className = `dot ${r.state}`;
   let detail = r.state === "skip" ? r.detail : s(r.state);
-  if (r.state === "bad" && r.detail) detail += ` · ${r.detail}`;
+  if ((r.state === "bad" || r.state === "unverified") && r.detail) detail += ` · ${r.detail}`;
   if (r.ts && r.state !== "running") detail += ` · ${agoLabel(r.ts)}`;
   return makeRow({
     dot,
@@ -156,7 +160,7 @@ function renderResultRow(r, busy) {
 
 function render(state) {
   const list = $("list");
-  const focusedId = document.activeElement?.dataset?.account;
+  const focused = document.activeElement?.dataset;
   list.replaceChildren();
 
   const busy = Boolean(state.running || state.runningOne);
@@ -214,11 +218,12 @@ function render(state) {
   $("last").textContent = busy ? s("running") : latest ? s("lastRun", { ago: agoLabel(latest) }) : s("noChecks");
   // A just-disabled button can retain focus until the next paint. Only
   // restore it on ordinary polls, never over an explicit return target.
-  if (focusedId && !busy && focusOnReady === null) focusAccount(focusedId, true);
+  if (focused?.account && !busy && focusOnReady === null) focusAccount(focused, true);
 }
 
-function focusAccount(id, keepScroll = false) {
-  const button = [...$("list").querySelectorAll("button.one")].find(b => b.dataset.account === id);
+function focusAccount(target, keepScroll = false) {
+  const button = [...$("list").querySelectorAll("button.one")].find(b =>
+    b.dataset.account === target.account && b.dataset.revision === target.revision);
   // Preserve the reading position during an ordinary poll, but reveal the
   // target after a check or when a removed account forces a fallback.
   (button || $("run")).focus({ preventScroll: keepScroll && Boolean(button) });
@@ -229,8 +234,7 @@ let focusOnReady = null;
 function rememberFocus() {
   const active = document.activeElement;
   if (active?.disabled) return;
-  if (active === $("run")) focusOnReady = "";
-  else if (active?.dataset?.account) focusOnReady = active.dataset.account;
+  if (active === $("run") || active?.dataset?.account) focusOnReady = { ...active.dataset };
 }
 
 let pollTimer = null;
@@ -284,6 +288,12 @@ async function refresh() {
     refreshRoster = accountList[0]?.id === "error" ? "retry" : null;
   }
   if (busy) refreshRoster = "afterCheck";
+  // The selection can change after dispatch, while the probe is running.
+  // Do not claim it never started or hand its keyboard focus to a replacement.
+  if (!busy && !pending && !requestError && focusOnReady?.account && accountList[0]?.id !== "error" &&
+      !accountList.some(a => a.id === focusOnReady.account && String(a.revision ?? "") === focusOnReady.revision)) {
+    requestError = s("selectionChanged");
+  }
   setNotice(requestError);
   if (busy) rememberFocus();
   $("run").disabled = busy || pending;
@@ -302,7 +312,7 @@ async function requestCheck(id, revision) {
   generation++;
   requestError = "";
   setNotice("");
-  focusOnReady = id || "";
+  focusOnReady = { account: id, revision: String(revision ?? "") };
   $("run").disabled = true;
   if (!id) $("run").textContent = s("running");
   for (const btn of $("list").querySelectorAll("button.one")) {
@@ -318,7 +328,7 @@ async function requestCheck(id, revision) {
       requestError = s("targetChanged");
       setNotice(requestError);
       // The old ID may now point at a different account.
-      focusOnReady = "";
+      focusOnReady = {};
     }
   } catch {
     requestError = s("submissionFailed");

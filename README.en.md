@@ -23,7 +23,9 @@ The panel checks the account list when reopened and after checks finish. When th
 
 When you select **Check** for one account, the add-on verifies the selection. If the account is gone or its displayed email, name, protocol or eligibility has changed, the panel refreshes the list and asks you to choose again. The old button cannot start a connection for a replacement account or clear its existing result.
 
-Reopening the panel during a check also refreshes the list. A full check only processes accounts from its original lookup. Once a target is confirmed to have changed or disappeared, it stays out of that queue even if its original details return. Requests already sent may continue, but late replies cannot restore discarded results.
+A full check only processes accounts from its original lookup. Before connecting to each account that waited in the queue, the background [checks its details](https://webextension-api.thunderbird.net/en/mv2/accounts.html) even if the panel is closed. A confirmed change or removal retires that target for the rest of the run. If the lookup fails or times out after 10 seconds, the add-on makes no connection for that account, marks it as “Not checked” and excludes it from the totals. The queue continues. You can retry that account individually.
+
+If an account changes during a probe, the network request may continue. When the panel refreshes the list, it removes the obsolete result and keeps keyboard focus off the replacement account.
 
 Run `node --test test/*.test.mjs` and `python test/package-check.py` from the repository root for local checks. The release interruption fixture `python3 test/mirror-feed.test.py` assumes Linux paths, Bash and Git hooks. Run that fixture in WSL on Windows. The actual sync command still works in PowerShell.
 

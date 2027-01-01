@@ -83,6 +83,23 @@ async function exercise(target, changed) {
     throw new Error("panel unavailable");
   };
   await ready();
+  if (target === "queue") {
+    // Keep this panel open. Reopening it would independently refresh the
+    // roster and hide a missing check between two queued connections.
+    const pop = [...doc.querySelectorAll("button.one")].find(button =>
+      button.getAttribute("aria-label") === "Check changed@example.invalid");
+    if (!pop) throw new Error("missing queued POP3 account");
+    get("run").click();
+    for (let i = 0; i < 100; i++) {
+      const state = await api.runtime.sendMessage(Cu.cloneInto({ type: "doctor.status" }, content));
+      const imap = state.results.find(row => row.type === "imap");
+      if (state.running && imap && !state.results.some(row => row.type === "pop3")) {
+        return { queued: pop.dataset.account };
+      }
+      await pause(10);
+    }
+    throw new Error("missed the queued account");
+  }
   if (target === "layout") {
     // Exercise the real renderer with the maximum detail length. The next
     // opening must still show the original, unmodified background results.
@@ -163,6 +180,13 @@ async function panel() {
     });
   }
   try {
+    if (options.target === "queue") {
+      const { queued } = await inspect("queue");
+      const account = accounts.getAccount(queued);
+      check(account.incomingServer.type === "pop3" && account.defaultIdentity.email === "changed@example.invalid");
+      account.defaultIdentity.email = "queued@example.invalid";
+      return await inspect(null);
+    }
     if (options.changeEmail) {
       // Leave the popup open while the parent changes the synthetic identity.
       const before = await inspect(null);

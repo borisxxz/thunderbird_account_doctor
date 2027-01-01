@@ -6,6 +6,7 @@ const STRINGS = {
     skippedLocal: "Skipped (local account)",
     unsupported: "Skipped (only IMAP and POP3 are supported)",
     listTimeout: "Account list timed out (10s)",
+    accountTimeout: "Account lookup timed out (10s)",
     probeTimeout: "No response from the sync probe (25s)",
     missing: "Account unavailable",
     running: "Checking…"
@@ -15,6 +16,7 @@ const STRINGS = {
     skippedLocal: "跳过（本地账户）",
     unsupported: "跳过（仅支持 IMAP 和 POP3）",
     listTimeout: "读取账户列表超时（10 秒）",
+    accountTimeout: "核对账户超时（10 秒）",
     probeTimeout: "同步探测未响应（25 秒）",
     missing: "账户已不可用",
     running: "检测中…"
@@ -108,11 +110,37 @@ function isCurrent(row) {
   return account && account.revision === row.revision;
 }
 
-async function checkAccount({ rootName, ...info }) {
+async function checkAccount({ rootName, ...info }, queued = false) {
   const row = { ...info, state: info.skipKey ? 'skip' : 'running',
     detail: s(info.skipKey || 'running'), ms: null, ts: Date.now() };
   state = { ...state, results: [...state.results, row] };
-  if (info.skipKey) return;
+  if (info.skipKey) return false;
+
+  // A panel read can retire this row while either operation is pending.
+  function finish(result) {
+    state = { ...state, results: state.results.map(r => r === row ? result : r) };
+  }
+
+  if (queued) {
+    // The panel may have closed minutes ago. Recheck only this target, not
+    // the full roster or its subfolders, before handing its ID to the probe.
+    let matches;
+    try {
+      const live = await withDeadline(messenger.accounts.get(info.id, false), 10000, 'accountTimeout');
+      if (live !== null && (live?.id !== info.id || !live.type)) throw new Error(s('missing'));
+      matches = live && accountInfo(live).revision === info.revision;
+    } catch (error) {
+      finish({ ...row, state: 'unverified', detail: errorDetail(error), ts: Date.now() });
+      return false;
+    }
+    if (!isCurrent(row)) return false;
+    if (!matches) {
+      // Retire the original selection even if the old name returns later.
+      roster.delete(info.id);
+      state = { ...state, results: state.results.filter(r => r !== row) };
+      return false;
+    }
+  }
 
   const t0 = Date.now();
   let result;
@@ -122,8 +150,8 @@ async function checkAccount({ rootName, ...info }) {
   } catch (error) {
     result = { ...row, state: 'bad', detail: errorDetail(error), ts: Date.now() };
   }
-  // A roster refresh may have retired this row while the probe was pending.
-  state = { ...state, results: state.results.map(r => r === row ? result : r) };
+  finish(result);
+  return true;
 }
 
 async function run() {
@@ -138,10 +166,13 @@ async function run() {
     return state;
   }
 
+  let queued = false;
   for (const account of accounts.values()) {
     if (!isCurrent(account)) continue;
-    await checkAccount(account);
-    if (!account.skipKey) await sleep(400);
+    if (await checkAccount(account, queued)) {
+      queued = true;
+      await sleep(400);
+    }
   }
 
   state = { ...state, running: false };

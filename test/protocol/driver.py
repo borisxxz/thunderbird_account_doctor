@@ -309,6 +309,16 @@ def scenario(execute, password):
         check(remote(password) == restored, 'offline test changed server messages or folders')
         print('Work Offline and manual retry passed. Three POP3 logins, zero TOP, RETR or DELE.', flush=True)
 
+        queued = execute('panel', target='queue')
+        remaining = {baseline[kind]['key']: status for kind, status in [('imap', 'ok'), ('none', 'skip')]}
+        check(not queued['offline'] and queued['counts'] == ['1', '0', '1'] and
+              {key: row['state'] for key, row in queued['results'].items()} == remaining,
+              'queued replacement checked or incorrect totals')
+        verify_pop3(3)
+        verify_local(3)
+        check(remote(password) == restored, 'queued change affected server folders or messages')
+        print('Queued POP3 account changed during full check, no additional login', flush=True)
+
 
 def main():
     check(Path(__file__).resolve() == SUITE / 'driver.py' and os.getuid() == 1000 and
