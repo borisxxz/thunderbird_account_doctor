@@ -8,6 +8,13 @@
 
 > Thunderbird 账户体检插件：一键检测全部或单个邮箱账户的 IMAP 收件箱同步、POP3 登录和响应耗时。
 
+## 仓库迁移说明
+
+为避免旧 Git 记录中的个人联系方式继续公开，我们把项目迁移到经过清理的新仓库。项目地址、扩展 ID 和更新渠道保持不变。
+
+- **使用 Thunderbird 的用户**可在「附加组件和主题」中检查更新。已安装 0.0.14 的用户无需重装。若自动更新失败，请按原渠道下载 [GitHub 版 XPI](https://github.com/borisxxz/thunderbird_account_doctor/releases/download/v0.0.14/account_doctor-0.0.14-github.xpi) 或 [CNB 版 XPI](https://cnb.cool/boris007/thunderbird_account_doctor/-/releases/download/v0.0.14/account_doctor-0.0.14-cnb.xpi)，从文件覆盖安装，无需卸载。
+- **使用源码的用户**请先保存本地改动，再从 [GitHub](https://github.com/borisxxz/thunderbird_account_doctor) 或 [CNB](https://cnb.cool/boris007/thunderbird_account_doctor) 重新克隆。仅移入需要的改动，避免从旧副本推送历史分支、标签或镜像。
+
 ## 0.0.14 更新日志
 
 - 点击**检测全部账户**后，如果读取账户列表失败或超时，面板会显示错误，并保留本次会话中仍有效的检测结果、时间和可重试的失败账户。列表恢复后，由你决定何时再检测。

@@ -8,6 +8,13 @@ English | **[中文](./README.md)**
 
 > One-click health check add-on for Thunderbird: checks IMAP inbox sync, POP3 login and response times.
 
+## Repository migration
+
+We moved this project to a clean repository to keep personal contact details in older Git records out of public view. The project URL, add-on ID and update channels stay the same.
+
+- **Using Thunderbird?** Check for updates in Add-ons and Themes. If you already have 0.0.14, no reinstall is needed. If automatic updates fail, install the [GitHub XPI](https://github.com/borisxxz/thunderbird_account_doctor/releases/download/v0.0.14/account_doctor-0.0.14-github.xpi) or [CNB XPI](https://cnb.cool/boris007/thunderbird_account_doctor/-/releases/download/v0.0.14/account_doctor-0.0.14-cnb.xpi) from your original channel over the existing add-on.
+- **Working with the source?** Save your local changes and make a fresh clone from [GitHub](https://github.com/borisxxz/thunderbird_account_doctor) or [CNB](https://cnb.cool/boris007/thunderbird_account_doctor). Reapply only the changes you need. Do not push old branches, tags or a mirror from a previous clone.
+
 ## What's new in 0.0.14
 
 - If the account list fails to load or times out when you select **Check all accounts**, the panel shows the error and keeps valid results, timestamps and retry choices from this session. Once the list loads, you decide when to check again.
