@@ -1,6 +1,6 @@
 # 双渠道定时更新验收
 
-首次检查验证 Thunderbird 能否从对应的公网渠道把账户体检从 0.0.10 升级到 0.0.11。每组只安装一个渠道的旧版 XPI，测试目录不提供新版文件。Linux 另有[每日轮询复测](#linux-每日轮询)，用升级后的同一份配置检查下一次自然调度。整个过程不创建邮件账户。
+下方验收记录对应 0.0.10 → 0.0.11。每组只安装一个渠道的旧版 XPI，测试目录不提供新版文件。Linux 另有[每日轮询复测](#linux-每日轮询)，用升级后的同一份配置检查下一次自然调度。整个过程不创建邮件账户。
 
 ## 验收记录
 
@@ -55,12 +55,12 @@ CNB 的 ESR 组在冷启动时有一份空配置提前触发了定时器。脚�
 | GitHub | [updates.json](https://github.com/borisxxz/thunderbird_account_doctor/releases/latest/download/updates.json) | [account_doctor-0.0.11-github.xpi](https://github.com/borisxxz/thunderbird_account_doctor/releases/download/v0.0.11/account_doctor-0.0.11-github.xpi) |
 | CNB | [updates-cnb.json](https://cnb.cool/boris007/thunderbird_account_doctor/-/git/raw/main/updates-cnb.json) | [account_doctor-0.0.11-cnb.xpi](https://cnb.cool/boris007/thunderbird_account_doctor/-/releases/download/v0.0.11/account_doctor-0.0.11-cnb.xpi) |
 
-1. 以 [addons.json](../windows/addons.json) 的 `doctor.previous` 校验旧版 SHA-256。首次启动后永久安装，核对 ID、启用状态、更新源和磁盘文件。退出客户端，再对照安装文件。
+1. 以[当时的验收记录](https://github.com/borisxxz/thunderbird_account_doctor/blob/139743d2288aee89e7f8f9d1d35f9cc0c3d0a9b2/test/windows/addons.json)中的 `doctor.previous` 校验旧版 SHA-256。首次启动后永久安装，核对 ID、启用状态、更新源和磁盘文件。退出客户端，再对照安装文件。
 2. 第二次启动确认旧版仍启用，配置中没有上次扩展检查时间。保留客户端默认的自动更新开关、86400 秒检查周期、30000 毫秒首次定时器间隔和系统时钟。只监听 `app.update.lastUpdateTime.addon-background-update-timer`、后台检查通知、清单及 XPI 的 HTTPS 请求和安装完成事件。
 3. 按原始 URL 关联重定向，分别核对清单和 XPI 最终返回 HTTP 200。后台检查结束时 XPI 可能仍在下载，因此同时要求观察到目标版本的安装完成事件。可对照 Mozilla 的 [AddonManager 实现](https://searchfox.org/firefox-main/source/toolkit/mozapps/extensions/AddonManager.sys.mjs)。
 4. 第三次启动再次检查版本、更新源、扩展运行状态、启用标志和上次检查时间。核对安装文件与 `doctor.current` 中该渠道的 SHA-256 一致。三次启动均须正常退出。
 
-上述八组结果只覆盖首次定时更新。未修改上次检查时间、缩短检查周期、手动调用检查接口或回放清单。Windows 的结果限于上述服务器版本，尚未在 Windows 10 或 11 上复测。未发布开发版的升级路径仍待验证。[Windows 文件安装和升级](../windows/README.md)另行记录。
+上述八组结果只覆盖 0.0.10 → 0.0.11 的首次定时更新。未修改上次检查时间、缩短检查周期、手动调用检查接口或回放清单。Windows 的结果限于上述服务器版本，尚未在 Windows 10 或 11 上复测。[Windows 文件安装和升级](../windows/README.md)另行记录。
 
 ### Linux 升级后的观察记录
 
@@ -68,17 +68,17 @@ CNB 的 ESR 组在冷启动时有一份空配置提前触发了定时器。脚�
 
 ## 复测
 
-先在仓库根目录执行 `python -I -B test/public-updates.py`，确认两站当前清单、包和本地验收记录匹配。若已发布新版本，应先复核新旧版本及摘要。运行 `python -I -B test/scheduled/test_scheduled.py` 可离线检查事件顺序、下载结果、渠道限制和拒绝错误安装包等条件。
+以下命令对应[当前验收记录](../windows/addons.json)中的 0.0.11 → 0.0.12。本次发布仅复核了公开附件与更新清单，未重新执行定时升级。先在仓库根目录执行 `python -I -B test/public-updates.py`，确认两站当前清单、包和本地验收记录匹配。若已发布新版本，应先复核新旧版本及摘要。运行 `python -I -B test/scheduled/test_scheduled.py` 可离线检查事件顺序、下载结果、渠道限制和拒绝错误安装包等条件。
 
-联机复测使用 Linux 上的系统 Python 3.10、Bubblewrap 0.6.1 和独立网络命名空间。分别下载 [GitHub 旧版](https://github.com/borisxxz/thunderbird_account_doctor/releases/download/v0.0.10/account_doctor-0.0.10-github.xpi) 和 [CNB 旧版](https://cnb.cool/boris007/thunderbird_account_doctor/-/releases/download/v0.0.10/account_doctor-0.0.10-cnb.xpi)，用 `doctor.previous` 校验后再使用。看到各版本对应的 `PASS` 且进程退出码为 0 才算通过。若更新源变化、响应不完整、定时事件缺失、安装或重启校验失败，应保留失败记录，用全新配置复测。
+联机复测使用 Linux 上的系统 Python 3.10、Bubblewrap 0.6.1 和独立网络命名空间。分别下载 [GitHub 旧版](https://github.com/borisxxz/thunderbird_account_doctor/releases/download/v0.0.11/account_doctor-0.0.11-github.xpi) 和 [CNB 旧版](https://cnb.cool/boris007/thunderbird_account_doctor/-/releases/download/v0.0.11/account_doctor-0.0.11-cnb.xpi)，用 `doctor.previous` 校验后再使用。看到各版本对应的 `PASS` 且进程退出码为 0 才算通过。若更新源变化、响应不完整、定时事件缺失、安装或重启校验失败，应保留失败记录，用全新配置复测。
 
 ### Linux 客户端
 
 按 [Linux 客户端准备说明](../protocol/README.md)核对 Mozilla 归档摘要并解压 Thunderbird。这里只需客户端运行库，无需 Dovecot。若使用解压的库目录，可在命令末尾加 `--deps /path/to/unpacked-packages`。逐个版本执行以下命令。
 
 ```bash
-/usr/bin/python3 -I -B test/scheduled/run.py /path/to/thunderbird github /path/to/account_doctor-0.0.10-github.xpi
-/usr/bin/python3 -I -B test/scheduled/run.py /path/to/thunderbird cnb /path/to/account_doctor-0.0.10-cnb.xpi
+/usr/bin/python3 -I -B test/scheduled/run.py /path/to/thunderbird github /path/to/account_doctor-0.0.11-github.xpi
+/usr/bin/python3 -I -B test/scheduled/run.py /path/to/thunderbird cnb /path/to/account_doctor-0.0.11-cnb.xpi
 ```
 
 ### Linux 每日轮询
@@ -87,7 +87,7 @@ CNB 的 ESR 组在冷启动时有一份空配置提前触发了定时器。脚�
 
 ```bash
 tb=/path/to/thunderbird
-/usr/bin/python3 -I -B test/scheduled/daily.py start "$tb" github /path/to/account_doctor-0.0.10-github.xpi
+/usr/bin/python3 -I -B test/scheduled/daily.py start "$tb" github /path/to/account_doctor-0.0.11-github.xpi
 ```
 
 `start` 完成首次升级和重启后退出。首次检查时间与最早复查时间按 UTC 输出。在同一台 Linux 主机、同一用户下，把 `id` 换成上一步的编号，使用同一版客户端。

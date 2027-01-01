@@ -72,9 +72,11 @@ python test/package-check.py
 
 两站发布完成后，在仓库根目录运行 `python -I -B test/public-updates.py`。脚本通过 HTTPS 直连两站，在临时目录核对更新清单、下载链接、XPI 的版本、ID、权限和更新源。它用 [验收记录](test/windows/addons.json) 中的 `doctor.current` 校验两个渠道的 SHA-256，再比较三个 XPI 的运行文件，检查两站 ZIP 与各自渠道的 XPI 是否逐字节一致。无需令牌，不启动 Thunderbird。若本地版本、CNB 清单或验收记录尚未同步，检查会失败。
 
-2026-12-30 两轮复核均通过。两站更新源都提供 0.0.11。GitHub 与 CNB 分别构建的 CNB 版 XPI 时间戳不同，整包哈希不同，包内 13 个条目内容逐字节相同。
+2027-01-01 复核通过。两站更新源均提供 [0.0.12](https://github.com/borisxxz/thunderbird_account_doctor/releases/tag/v0.0.12)。三个 XPI 的运行文件都与发布标签一致。GitHub 与 CNB 分别构建的 CNB 版 XPI 时间戳和整包哈希不同，包内 13 个条目内容逐字节相同。
 
 ### 已验证范围与待办
+
+0.0.12 的两个渠道候选包均在 Linux 版 Thunderbird 153.9.0 ESR 和 162.0 中通过了从文件安装、重启和隔离协议验收。四组重启后扩展均已启用，版本、权限和更新地址正确。旧按钮和排队期间的账户变更均未产生额外 POP3 登录。正式包的运行文件与候选包一致。
 
 Windows x64 的 [Thunderbird 153.9.0 ESR](https://github.com/borisxxz/thunderbird_account_doctor/actions/runs/52124615047) 和 [162.0](https://github.com/borisxxz/thunderbird_account_doctor/actions/runs/52124504966) 都通过了两个渠道的 0.0.11 新装、0.0.10 → 0.0.11 原位升级及重启检查。测试使用本地合成账户，确认能跳过本地账户、报告不存在的账户并继续检测。可按[共享验收说明](test/windows/README.md)选择 `target=doctor` 复测。
 

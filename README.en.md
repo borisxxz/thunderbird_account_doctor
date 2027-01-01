@@ -71,9 +71,11 @@ The release interruption fixture `python3 test/mirror-feed.test.py` assumes Linu
 
 Once both sites have published the release, run `python -I -B test/public-updates.py` from the repository root. The script connects directly over HTTPS and checks the feeds, download links, XPI versions, IDs, permissions and update URLs in a temporary directory. It checks each channel's SHA-256 against `doctor.current` in the [acceptance data](test/windows/addons.json), compares runtime files across all three XPIs and verifies that each ZIP matches its channel's XPI byte for byte. It needs no token and never starts Thunderbird. The check fails if the local manifest, CNB feed or acceptance data is out of sync.
 
-Both checks on 2026-12-30 passed for version 0.0.11. GitHub and CNB built their CNB packages separately. The archive timestamps and hashes differed, but all 13 entries had identical contents.
+On 2027-01-01, both public feeds passed verification for [0.0.12](https://github.com/borisxxz/thunderbird_account_doctor/releases/tag/v0.0.12). All three XPIs matched the runtime files in the release tag. GitHub and CNB built their CNB packages separately. The archive timestamps and hashes differed, but all 13 entries had identical contents.
 
 ### Verified coverage and remaining checks
+
+Both 0.0.12 release candidates passed file installation, restart and isolated protocol checks on Thunderbird 153.9.0 ESR and 162.0 for Linux. The add-on stayed active with the expected version, permissions and update URL in all four cases. Stale buttons and changes to queued accounts caused no extra POP3 logins. The published packages contain the same runtime files as the candidates.
 
 On Windows x64, [Thunderbird 153.9.0 ESR](https://github.com/borisxxz/thunderbird_account_doctor/actions/runs/52124615047) and [162.0](https://github.com/borisxxz/thunderbird_account_doctor/actions/runs/52124504966) passed fresh installation of 0.0.11, in-place file upgrades from 0.0.10 and restarts on both channels. A synthetic local account exercised skipping, missing-account errors and recovery. Select `target=doctor` in the [shared acceptance workflow](test/windows/README.md) to repeat these checks.
 
