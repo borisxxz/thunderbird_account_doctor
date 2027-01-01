@@ -7,14 +7,14 @@
       "accountsRead"
     ],
     "previous": {
-      "version": "0.0.11",
-      "github": "375fdc51dd6d7f784029458beb82ec1b91d4aeef48593b5402e9e3ff9c917d42",
-      "cnb": "5e91c9d4c40c6d9699615137716a085f059f186897b3e5c8bcf88332a7087779"
-    },
-    "current": {
       "version": "0.0.12",
       "github": "d66bfd157b95ff91be4775059b01fad4cf22dc310fc8e0d79eff580e3ba4252e",
       "cnb": "b86154e56fcecee1de562d97678df655a503aaee1070b7716740f0de18f20e9c"
+    },
+    "current": {
+      "version": "0.0.13",
+      "github": "8513624d76f0981d0c4335be87f9ef59314c571568fbf9f183a2a2f98fc3cbe0",
+      "cnb": "3836c38a0f188f36c4a7bb293ec5d60589a577ae519e9d4141436d0e9c08dec2"
     }
   },
   "renamer": {
