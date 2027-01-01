@@ -3,10 +3,19 @@
 English | **[中文](./README.md)**
 
 ![Thunderbird](https://img.shields.io/badge/Thunderbird-121%2B-%230F8FFF?logo=thunderbird&logoColor=white)
-![Version](https://img.shields.io/badge/version-0.0.11-indigo)
+![Version](https://img.shields.io/badge/version-0.0.12-indigo)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 > One-click health check add-on for Thunderbird: checks IMAP inbox sync, POP3 login and response times.
+
+## What's new in 0.0.12
+
+- The panel counts each account's latest completed check as connected, failed or skipped. It shows account list errors separately and keeps results for other unchanged accounts when you retry one.
+- Before checking a single account, the add-on verifies your selection. If it detects a change or removal, it clears the outdated result and asks you to choose again. Keyboard focus stays off any replacement with the same ID.
+- During a full check, the add-on verifies queued accounts again before connecting, even after you close the panel. If verification fails or times out, it marks that account as “Not checked” and continues with the next one.
+- When Thunderbird is offline, the panel asks you to reconnect and retry. If Thunderbird cannot find the IMAP inbox, the check fails without syncing the account root.
+
+The extension ID, permissions and automatic updates on both channels stay the same.
 
 ## Features
 
@@ -15,7 +24,7 @@ English | **[中文](./README.md)**
 - **Persistent session results**: Results stay cached in memory until you trigger another run, with relative timestamps.
 - **Bilingual & theme-aware**: Follows Thunderbird's locale (English / Simplified Chinese) and system light/dark colors.
 
-### Development panel (unreleased)
+### Reading the results
 
 The counters show the latest completed check per account in this session. Pending checks, unchecked accounts and account list errors are excluded. Use Tab to select a check and Enter to run it. The panel refreshes existing results without starting probes. If the background stops responding, checks are disabled and the last visible results stay in place. Verify the outcome before retrying.
 
@@ -27,16 +36,13 @@ A full check only processes accounts from its original lookup. Before connecting
 
 If an account changes during a probe, the network request may continue. When the panel refreshes the list, it removes the obsolete result and keeps keyboard focus off the replacement account.
 
-Run `node --test test/*.test.mjs` and `python test/package-check.py` from the repository root for local checks. The release interruption fixture `python3 test/mirror-feed.test.py` assumes Linux paths, Bash and Git hooks. Run that fixture in WSL on Windows. The actual sync command still works in PowerShell.
-
 ## How it works
 
-Version 0.0.11 restores error details from Thunderbird. If a probe fails or times out, the results show the status code or timeout message.
-
-- The development version immediately shows the latest account list error in red and excludes it from failed connection counts. If this happens during a single-account check, only that account's previous result clears. The panel retries the list on the next idle refresh. Once the list loads, the warning clears and you decide whether to retry the check. This fix is pending release after 0.0.11.
+- If a probe fails or times out, the results show the status code or timeout message from Thunderbird.
+- The panel immediately shows the latest account list error in red and excludes it from failed connection counts. If this happens during a single-account check, only that account's previous result clears. The panel retries the list on the next idle refresh. Once the list loads, the warning clears and you decide whether to retry the check.
 - IMAP still uses Thunderbird’s inbox sync, which can update local caches. POP3 checks login without fetching messages. Other protocols and local accounts are skipped.
-- The development build checks Thunderbird’s Work Offline setting before each probe. While offline it prompts you to reconnect and starts no IMAP sync or POP3 login. After going online, click Check or Check all accounts to update the results. This guard is pending release after 0.0.11.
-- In the development version, a missing IMAP inbox fails the check and leaves the account root untouched. This guard is pending release after 0.0.11.
+- The add-on checks Thunderbird’s Work Offline setting before each probe. While offline it prompts you to reconnect and starts no IMAP sync or POP3 login. After going online, click Check or Check all accounts to update the results.
+- A missing IMAP inbox fails the check and leaves the account root untouched.
 - The add-on never sends test messages or deletes folders, including names with the old .doctor-probe- prefix. The manifest requests only accountsRead. The experimental API still has access to Thunderbird internals.
 - Listing accounts times out after 10 seconds. The native probe has a 20-second timer and the background bridge has a 25-second deadline. Late replies cannot replace newer results. The underlying connection may continue after a timeout. Repeated clicks do not start concurrent probes.
 
@@ -44,7 +50,9 @@ Version 0.0.11 restores error details from Thunderbird. If a probe fails or time
 
 - **CNB channel (fast in China)**: Download `account_doctor-*-cnb.xpi` from [CNB Releases](https://cnb.cool/boris007/thunderbird_account_doctor/-/releases) (or GitHub Releases) → Thunderbird `Tools → Add-ons and Themes` → gear menu → **Install Add-on From File…**.
 - **GitHub channel**: Download `account_doctor-*-github.xpi` from [GitHub Releases](https://github.com/borisxxz/thunderbird_account_doctor/releases) and install the same way.
-- **Temporary debug load**: Download `.zip` (or run `npx web-ext build`) → gear menu → **Debug Add-ons** → **Load Temporary Add-on…** (unloaded on restart, no auto-updates).
+- **For temporary testing**, select the gear menu → **Debug Add-ons** → **Load Temporary Add-on…** and choose the published `.zip` or the local source tree's `manifest.json`. The temporary add-on unloads on restart and does not receive automatic updates.
+
+Both channels share one extension ID. Choose one channel and use a separate Thunderbird profile to try a release candidate without replacing your everyday installation.
 
 ## Testing & Release
 
@@ -57,6 +65,8 @@ The first command runs mock tests and checks the update feeds. The optional pack
 
 Run `node --test test/session.test.mjs` to exercise the panel, background and probe together with synthetic accounts. These tests simulate removal, renaming, protocol changes, failed and overlapping lookups, and late callbacks after timeouts. To compare actual Thunderbird folder counts with server records, follow the [isolated IMAP and POP3 checks](test/protocol/README.md).
 
+The release interruption fixture `python3 test/mirror-feed.test.py` assumes Linux paths, Bash and Git hooks. Run that fixture in WSL on Windows. The actual sync command still works in PowerShell.
+
 ### Check the public update feeds
 
 Once both sites have published the release, run `python -I -B test/public-updates.py` from the repository root. The script connects directly over HTTPS and checks the feeds, download links, XPI versions, IDs, permissions and update URLs in a temporary directory. It checks each channel's SHA-256 against `doctor.current` in the [acceptance data](test/windows/addons.json), compares runtime files across all three XPIs and verifies that each ZIP matches its channel's XPI byte for byte. It needs no token and never starts Thunderbird. The check fails if the local manifest, CNB feed or acceptance data is out of sync.
@@ -67,9 +77,8 @@ Both checks on 2026-12-30 passed for version 0.0.11. GitHub and CNB built their 
 
 On Windows x64, [Thunderbird 153.9.0 ESR](https://github.com/borisxxz/thunderbird_account_doctor/actions/runs/52124615047) and [162.0](https://github.com/borisxxz/thunderbird_account_doctor/actions/runs/52124504966) passed fresh installation of 0.0.11, in-place file upgrades from 0.0.10 and restarts on both channels. A synthetic local account exercised skipping, missing-account errors and recovery. Select `target=doctor` in the [shared acceptance workflow](test/windows/README.md) to repeat these checks.
 
-- **The development build passed protocol checks** on Thunderbird 153.9.0 ESR and 162.0 for Linux against an isolated Dovecot server. Both clients handled refused connections, 20-second timeouts and manual retries after recovery. The local IMAP inbox grew from 0 to 2 messages and then to 3 after adding a sample and retrying. POP3 authenticated without downloading or deleting mail. Both accounts retained their old probe folders and messages. External providers, TLS, OAuth and system network outages remain untested.
+- **Protocol checks passed** on Thunderbird 153.9.0 ESR and 162.0 for Linux against an isolated Dovecot server. Both clients handled refused connections, 20-second timeouts and manual retries after recovery. The local IMAP inbox grew from 0 to 2 messages and then to 3 after adding a sample and retrying. POP3 authenticated without downloading or deleting mail. Both accounts retained their old probe folders and messages. External providers, TLS, OAuth and system network outages remain untested.
 - **The first scheduled update passed on both channels** with Thunderbird 153.9.0 ESR and 162.0 on Linux and Windows Server 2022 x64. Each fresh, account-free profile started with a permanent installation of 0.0.10. The first scheduled check upgraded it to 0.0.11 from the corresponding public GitHub or CNB feed. In all eight cases, the package matched its expected digest and the extension stayed active after restart. On Linux, no early check occurred during the observation windows. The next daily check remains unverified. See the [timestamps and reproduction steps](test/scheduled/README.md).
-- **Next release.** Both sites already serve the verified 0.0.11 packages and feeds. The local sync tool passed offline recovery tests. Verify its first live write during the next authorized release.
 
 ### Publish on GitHub and sync CNB locally
 
@@ -82,7 +91,9 @@ python test/sync-cnb.py vX.Y.Z
 python test/sync-cnb.py vX.Y.Z --apply
 ```
 
-The first command checks the annotated GitHub tag, sizes and SHA-256 digests of all four assets, package contents against Git, and the latest GitHub feed. The second repeats these checks, then uses a temporary repository to fast-forward CNB `main` and add only this tag. Once the CNB build matches the GitHub-hosted CNB package, the command publishes one feed commit to GitHub and then CNB. It checks both branches, tags, feeds and downloads. Your working tree stays unchanged. Pull the new `main` after completion.
+The first command checks the annotated GitHub tag, sizes and SHA-256 digests of all four assets, package contents against Git, and the latest GitHub feed. The second repeats these checks, then uses a temporary repository to fast-forward CNB `main` and add only this tag. Once the CNB build matches the GitHub-hosted CNB package, the command publishes one feed commit to GitHub and then CNB. It checks both branches, tags, feeds and downloads. Your working tree stays unchanged.
+
+4. After both sites are in sync, fast-forward your local `main`. Verify the version and SHA-256 of the XPI from each site. In `test/windows/addons.json`, move `doctor.current` to `doctor.previous` and record the new release in `doctor.current`. ZIP timestamps can differ between local and published builds, so use the published digests. Run `python -I -B test/public-updates.py` to verify both channels.
 
 **Feed commit identity** comes from the `GIT_AUTHOR_*` and `GIT_COMMITTER_*` environment variables and the project's effective Git name and email. If no identity is configured, the command uses `Account Doctor Mirror <account-doctor-mirror@localhost>` for that commit only. It leaves project and global settings unchanged. Incomplete identities stop the first push. Reusing an existing commit needs no identity.
 

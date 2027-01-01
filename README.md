@@ -3,10 +3,19 @@
 **[English](./README.en.md)** | 中文
 
 ![Thunderbird](https://img.shields.io/badge/Thunderbird-121%2B-%230F8FFF?logo=thunderbird&logoColor=white)
-![Version](https://img.shields.io/badge/version-0.0.11-indigo)
+![Version](https://img.shields.io/badge/version-0.0.12-indigo)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 > Thunderbird 账户体检插件：一键检测全部或单个邮箱账户的 IMAP 收件箱同步、POP3 登录和响应耗时。
+
+## 0.0.12 更新日志
+
+- 面板按账户汇总最近一次检测的正常、失败和跳过数量。读取名单失败会单独提示，复测时保留其他未变账户的结果。
+- 单独检测前会核对所选账户。发现账户已移除或变更时，面板会清除旧结果并提示重新选择，键盘焦点也不会转给同编号的新账户。
+- 全量检测会在连接前再次核对排队的账户，关闭面板后仍然有效。核对失败或超时的账户显示“未检测”，后续账户继续检测。
+- Thunderbird 处于离线模式时，插件会提示联机后手动重试。找不到 IMAP 收件箱时会报告失败，避免同步账户根目录。
+
+扩展 ID、权限和两个渠道的自动更新方式保持不变。
 
 ## 功能
 
@@ -15,7 +24,7 @@
 - **结果保留**：检测结果保留在后台会话内存中，不会自动重复触发，并显示上次检测时间。
 - **双语界面**：自动跟随 Thunderbird 界面语言（中文 / English），适配亮暗主题。
 
-### 开发版面板（尚未发布）
+### 如何查看检测结果
 
 顶部按连接正常、连接失败、已跳过汇总本次会话中各账户最近一次已完成的检测。未检测、检测中及读取账户列表失败均不计数。可用 Tab 选择账户，用回车复测。面板会自动刷新已有结果，不会自行启动检测。若后台暂时无法响应，面板会保留上次显示并暂停检测按钮。恢复后请先核对结果，再决定是否重试。
 
@@ -27,16 +36,13 @@
 
 正在检测的账户发生变化时，已发出的请求可能继续运行。面板重新核对名单后会移除失效结果，键盘焦点不会转给同编号的新账户。
 
-离线验证可在仓库根目录运行 `node --test test/*.test.mjs` 和 `python test/package-check.py`。发布中断演练 `python3 test/mirror-feed.test.py` 依赖 Linux 的 Bash、Git 钩子和目录结构，在 Windows 上请在 WSL 运行此项。实际同步命令仍可直接使用 PowerShell。
-
 ## 工作原理
 
-0.0.11 修复了探测失败时错误详情丢失的问题。原生接口返回失败状态码或触发超时后，插件现在能显示具体原因。
-
-- 开发版会立即标红最近一次读取账户列表的错误，不计入连接失败数。单账户复测遇到这个错误时，只有该账户的旧结果会被清除。面板会在下次空闲刷新时重读列表。恢复后提示消失，由你决定是否重新检测。此修复尚未包含在 0.0.11 中。
+- 原生接口返回失败状态码或触发超时后，面板会显示具体原因。
+- 面板会立即标红最近一次读取账户列表的错误，不计入连接失败数。单账户复测遇到这个错误时，只有该账户的旧结果会被清除。面板会在下次空闲刷新时重读列表。恢复后提示消失，由你决定是否重新检测。
 - IMAP 仍使用 Thunderbird 原生收件箱同步，可能按账户设置更新本地缓存。POP3 仅验证登录，认证后结束，不调用收信操作。登录成功不代表已验证下载邮件。其他协议和本地账户显示跳过。
-- 开发版在每次探测前检查 Thunderbird 的离线模式。离线时会提示联机后重试，不发起新的 IMAP 同步或 POP3 登录。恢复联机后，点击“检测”或“检测全部账户”才会更新结果。此保护尚未包含在 0.0.11 中。
-- 开发版在 Thunderbird 找不到 IMAP 收件箱时报告失败，避免误同步账户根目录。此保护尚未包含在 0.0.11 中。
+- 插件在每次探测前检查 Thunderbird 的离线模式。离线时会提示联机后重试，不发起新的 IMAP 同步或 POP3 登录。恢复联机后，点击“检测”或“检测全部账户”才会更新结果。
+- Thunderbird 找不到 IMAP 收件箱时，插件会报告失败，避免误同步账户根目录。
 - 插件不会发送测试邮件，不扫描或删除历史探测文件夹，即使文件夹名称以 .doctor-probe- 开头。仅声明 accountsRead 权限。实验接口仍有访问 Thunderbird 内部功能的能力。
 - 获取账户列表最多等 10 秒，原生探测最多等 20 秒，后台另设 25 秒响应上限。超时后忽略迟到结果，继续检测下一个账户。超时表示已停止等待，不能保证底层网络连接已断开。
 - 重复点击只保留正在运行的任务。列表加载失败后可重试。判断依据见 [Mozilla IMAP 文件夹接口](https://searchfox.org/comm-central/source/mailnews/imap/public/nsIMsgImapMailFolder.idl) 和 [POP3 认证流程](https://searchfox.org/comm-central/source/mailnews/local/src/Pop3Client.sys.mjs)。
@@ -45,7 +51,9 @@
 
 - **国内推荐（CNB 更新源）**：从 [CNB Releases](https://cnb.cool/boris007/thunderbird_account_doctor/-/releases)（或 GitHub Release）下载 `account_doctor-*-cnb.xpi` → Thunderbird `工具 → 附加组件和主题` → 齿轮 → **从文件安装附加组件…**
 - **GitHub 更新源**：从 [GitHub Releases](https://github.com/borisxxz/thunderbird_account_doctor/releases) 下载 `account_doctor-*-github.xpi` 同上安装。
-- **临时调试**：下载 `.zip`（或本地执行 `npx web-ext build`）→ 齿轮 → **调试附加组件** → **Load Temporary Add-on…**（重启后失效，不参与自动更新）。
+- **临时调试**时，选择齿轮 → **调试附加组件** → **Load Temporary Add-on…**，载入发布的 `.zip` 或本地源码目录的 `manifest.json`。临时加载的扩展重启后失效，不参与自动更新。
+
+两个渠道使用同一个扩展 ID，任选其一即可。试用候选版时建议使用独立的 Thunderbird 配置，以免替换日常使用的版本。
 
 ## 测试与发布
 
@@ -58,6 +66,8 @@ python test/package-check.py
 
 可单独运行 `node --test test/session.test.mjs`，用合成账户联测面板、后台和探测接口。测试模拟删户、改名、协议变化、列表读取失败、并发读取和超时后的迟到回调。要在 Thunderbird 中核对实际收件箱数量、文件夹和服务器记录，按 [IMAP 与 POP3 隔离验收](test/protocol/README.md)运行。
 
+发布中断演练 `python3 test/mirror-feed.test.py` 依赖 Linux 的 Bash、Git 钩子和目录结构，在 Windows 上请在 WSL 运行此项。实际同步命令仍可直接使用 PowerShell。
+
 ### 复核公网更新源
 
 两站发布完成后，在仓库根目录运行 `python -I -B test/public-updates.py`。脚本通过 HTTPS 直连两站，在临时目录核对更新清单、下载链接、XPI 的版本、ID、权限和更新源。它用 [验收记录](test/windows/addons.json) 中的 `doctor.current` 校验两个渠道的 SHA-256，再比较三个 XPI 的运行文件，检查两站 ZIP 与各自渠道的 XPI 是否逐字节一致。无需令牌，不启动 Thunderbird。若本地版本、CNB 清单或验收记录尚未同步，检查会失败。
@@ -68,9 +78,8 @@ python test/package-check.py
 
 Windows x64 的 [Thunderbird 153.9.0 ESR](https://github.com/borisxxz/thunderbird_account_doctor/actions/runs/52124615047) 和 [162.0](https://github.com/borisxxz/thunderbird_account_doctor/actions/runs/52124504966) 都通过了两个渠道的 0.0.11 新装、0.0.10 → 0.0.11 原位升级及重启检查。测试使用本地合成账户，确认能跳过本地账户、报告不存在的账户并继续检测。可按[共享验收说明](test/windows/README.md)选择 `target=doctor` 复测。
 
-- **开发版协议验收**使用 Linux 版 Thunderbird 153.9.0 ESR 和 162.0 连接隔离的 Dovecot。两版都通过了连接拒绝、20 秒超时和恢复后单账户复测。IMAP 本地收件箱从 0 封同步到 2 封，新增样本后复测到 3 封。POP3 只登录，未下载或删除邮件。两种账户的历史探测目录和样本均保留。公网服务商、TLS、OAuth 和系统断网仍待验证。
+- **协议验收**使用 Linux 版 Thunderbird 153.9.0 ESR 和 162.0 连接隔离的 Dovecot。两版都通过了连接拒绝、20 秒超时和恢复后单账户复测。IMAP 本地收件箱从 0 封同步到 2 封，新增样本后复测到 3 封。POP3 只登录，未下载或删除邮件。两种账户的历史探测目录和样本均保留。公网服务商、TLS、OAuth 和系统断网仍待验证。
 - **双渠道首次定时更新**已在 Linux 和 Windows Server 2022 x64 上通过。Thunderbird 153.9.0 ESR 和 162.0 各用独立的无邮箱配置永久安装 GitHub 或 CNB 的 0.0.10，首次定时检查从对应公网渠道升级至 0.0.11。八组安装包摘要均匹配，重启后仍启用。Linux 上已复核到期前的行为，下一次每日检查仍待验证。详见[实测时间和复测方法](test/scheduled/README.md)。
-- **下次发布**。0.0.11 的两站附件与更新清单已核对，无需重新发布。下方本机同步工具已通过离线中断恢复演练，真实写入留到下一次正式发布验证。
 
 ### 从 GitHub 发布并在本机同步 CNB
 
@@ -84,6 +93,8 @@ python test/sync-cnb.py vX.Y.Z --apply
 ```
 
 第一条命令只核对 GitHub 的附注标签、四个附件的大小与 SHA-256、包内文件与标签内容，以及最新更新源。第二条命令重复核验，在临时仓库中快进 CNB 的 `main` 并补齐这一个标签。等 CNB 构建的 XPI 与 GitHub 托管的 CNB 版内容一致后，才生成清单提交并依次推送 GitHub 和 CNB。最后复核两站分支、标签、更新源与下载包。原工作区保持不变，完成后可正常拉取最新的 `main`。
+
+4. 两站同步后，快进本地 `main`。用两站各自公开的 XPI 核对版本和 SHA-256，再将 `test/windows/addons.json` 中的 `doctor.current` 移到 `doctor.previous`，填入新版本的 `doctor.current`。本地候选包与发布包的 ZIP 时间戳可能不同，不能直接沿用候选包的摘要。运行 `python -I -B test/public-updates.py` 复核。
 
 **清单提交署名**优先沿用 `GIT_AUTHOR_*` 和 `GIT_COMMITTER_*` 环境变量及项目有效的 Git 姓名、邮箱。完全未配置时仅本次使用 `Account Doctor Mirror <account-doctor-mirror@localhost>`，不改项目或全局设置。若只设置了一部分，首次推送前会停止并提示补齐。复用已有提交无需配置署名。
 
