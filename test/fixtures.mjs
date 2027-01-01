@@ -14,6 +14,7 @@ export function sandbox({
   list = async () => [main],
   get = async id => (await list(false)).find(a => a.id === id) ?? null,
   sync = async () => {},
+  holdPause = false,
 } = {}) {
   const timers = new Map(), calls = [], folders = [], lookups = [];
   let listener;
@@ -33,9 +34,9 @@ export function sandbox({
     SyncProbe: { syncInbox(id) { calls.push(id); return sync(id); } },
   };
   vm.runInNewContext(backgroundSource, {
-    messenger, navigator: { language: 'en' },
+    messenger, AbortController, navigator: { language: 'en' },
     setTimeout(cb, ms) {
-      if (ms === 400) queueMicrotask(cb);
+      if (ms === 400 && !holdPause) queueMicrotask(cb);
       else timers.set(cb, ms);
       return cb;
     },
@@ -55,7 +56,7 @@ export function sandbox({
 }
 
 // Run the real popup with a minimal DOM and a separate copy of each message reply.
-export async function openPopup(sendMessage, language = 'en') {
+export async function openPopup(sendMessage, language = 'en', { deferBlur = false, waitForRoster = true } = {}) {
   function element() {
     let disabled = false;
     return {
@@ -63,7 +64,9 @@ export async function openPopup(sendMessage, language = 'en') {
       get disabled() { return disabled; },
       set disabled(value) {
         disabled = value;
-        if (value && context.document.activeElement === this) context.document.activeElement = context.document.body;
+        if (value && !deferBlur && context.document.activeElement === this) {
+          context.document.activeElement = context.document.body;
+        }
       },
       setAttribute(key, value) { this[key] = value; },
       querySelectorAll() { return this.children.flatMap(row => row.children.filter(b => b.className === 'one')); },
@@ -91,9 +94,12 @@ export async function openPopup(sendMessage, language = 'en') {
     } } },
   });
   context.document.activeElement = context.document.body;
-  await vm.runInContext(popupSource, context);
-  assert.deepEqual(messages, ['doctor.status', 'doctor.accounts']);
-  return { nodes, rows: nodes.list.children, context, messages };
+  const ready = vm.runInContext(popupSource, context);
+  if (waitForRoster) {
+    await ready;
+    assert.deepEqual(messages, ['doctor.status', 'doctor.accounts']);
+  }
+  return { nodes, rows: nodes.list.children, context, messages, ready };
 }
 
 export class ExtensionError extends Error {}

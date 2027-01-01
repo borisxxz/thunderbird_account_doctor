@@ -114,18 +114,40 @@ async function exercise(target, changed) {
       line.clientWidth > 0 && line.scrollWidth <= line.clientWidth && root.scrollWidth <= root.clientWidth };
   }
   if (target) {
-    const find = () => target === "all" ? get("run") : doc.querySelector('button[data-account="' + target + '"]');
+    const retry = target === "retry" || target === "stopRetry";
+    const all = target === "all" || target === "stopAll";
+    const find = () => retry ? get("retry") : all ? get("run") : doc.querySelector('button[data-account="' + target + '"]');
     const button = find();
-    if (!button || button.disabled) throw new Error("button unavailable");
+    if (!button || button.disabled || button.hidden) throw new Error("button unavailable");
+    if (retry && button.textContent !== (target === "retry" ? "Retry failed (1)" : "Retry failed (2)")) {
+      throw new Error("wrong retry selection");
+    }
     if (changed && button.getAttribute("aria-label") !== "Check qa-pop@example.invalid") {
       throw new Error("expected original POP3 button");
     }
     button.focus();
     button.click();
     if (!get("run").disabled) throw new Error("missing check lock");
+    if (target === "stopAll" || target === "stopRetry") {
+      // Stop before the second connection. The first IMAP operation may
+      // already have finished, but the inter-account pause is still active.
+      const total = retry ? 2 : 3;
+      for (let i = 0; i < 100 && get("progress").hidden; i++) await pause(10);
+      const progress = get("progress");
+      const stop = get("stop");
+      if (stop.disabled || stop.hidden || !stop.getBoundingClientRect().width ||
+          progress.hidden || progress.max !== total || progress.value >= total ||
+          !get("progressLabel").textContent.includes(progress.value + " / " + total)) {
+        throw new Error("missing batch controls");
+      }
+      stop.focus();
+      stop.click();
+      if (!stop.disabled) throw new Error("duplicate stop available");
+    }
     await ready();
     const focused = doc.activeElement;
-    if (!doc.hasFocus() || ((target === "all" || changed) ? focused !== get("run") : focused !== find())) {
+    const expected = all || changed || target === "retry" ? get("run") : find();
+    if (!doc.hasFocus() || focused !== expected) {
       throw new Error("focus lost after check");
     }
     if (changed && (!get("notice").textContent.includes("choose again") ||
@@ -135,13 +157,20 @@ async function exercise(target, changed) {
     if (!changed && get("notice").textContent) throw new Error("unexpected check warning");
   }
   const state = await api.runtime.sendMessage(Cu.cloneInto({ type: "doctor.status" }, content));
+  if (state.batch?.stopRequested) {
+    const fraction = state.batch.done + " / " + state.batch.total;
+    if (!get("batchNote").textContent.includes(fraction) || !get("stop").hidden || !get("progressBox").hidden) {
+      throw new Error("stopped progress lost");
+    }
+  }
   const results = {};
   for (const row of state.results) {
     if (row.state === "bad" && !get("list").textContent.includes(row.detail)) throw new Error("error hidden");
     results[row.id] = { state: row.state, ts: row.ts, ms: row.ms,
       error: row.state === "bad" ? row.detail : "" };
   }
-  return { results, counts: ["connected", "failed", "skipped"].map(k => get(k).textContent) };
+  return { results, counts: ["connected", "failed", "skipped"].map(k => get(k).textContent),
+    stoppedAt: state.batch?.stopRequested ? [state.batch.done, state.batch.total] : null };
 }
 
 async function panel() {

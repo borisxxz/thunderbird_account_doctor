@@ -8,6 +8,12 @@ English | **[中文](./README.md)**
 
 > One-click health check add-on for Thunderbird: checks IMAP inbox sync, POP3 login and response times.
 
+## In development for 0.0.13
+
+- **Track progress** during a full check or a retry. “12 / 30 processed” counts all accounts handled in this run, including those skipped, unverifiable or removed from the queue after a change. The totals above still reflect each account's latest result.
+- **Stop checking** prevents further connections. A check already in progress can finish or time out, and completed results stay visible. Progress and the stop button stay at the top as you scroll. Closing the panel leaves the check running. Reopen it to see progress or stop.
+- **Retry failed** shows how many accounts you can retry. It checks the failures you see when you click, excluding accounts that have changed or already recovered. List errors, unchecked accounts and skipped accounts are excluded. If you stop, the remaining failures stay available for another retry.
+
 ## What's new in 0.0.12
 
 - The panel counts each account's latest completed check as connected, failed or skipped. It shows account list errors separately and keeps results for other unchanged accounts when you retry one.
@@ -28,7 +34,7 @@ The extension ID, permissions and automatic updates on both channels stay the sa
 
 The counters show the latest completed check per account in this session. Pending checks, unchecked accounts and account list errors are excluded. Use Tab to select a check and Enter to run it. The panel refreshes existing results without starting probes. If the background stops responding, checks are disabled and the last visible results stay in place. Verify the outcome before retrying.
 
-The panel checks the account list when reopened and after checks finish. When the list confirms a removal or a change to the displayed email, name, protocol or reason for skipping, the background discards the old result. It stays out of the totals even if the next lookup fails or the old name returns. Starting a retry immediately excludes the previous result for that account while keeping unchanged accounts visible.
+The panel checks the account list when reopened and after checks finish. When the list confirms a removal or a change to the displayed email, name, protocol or reason for skipping, the background discards the old result. It stays out of the totals even if the next lookup fails or the old name returns. Each account's previous result leaves the totals when its retry starts. Other unchanged accounts stay visible.
 
 When you select **Check** for one account, the add-on verifies the selection. If the account is gone or its displayed email, name, protocol or eligibility has changed, the panel refreshes the list and asks you to choose again. The old button cannot start a connection for a replacement account or clear its existing result.
 
@@ -41,7 +47,7 @@ If an account changes during a probe, the network request may continue. When the
 - If a probe fails or times out, the results show the status code or timeout message from Thunderbird.
 - The panel immediately shows the latest account list error in red and excludes it from failed connection counts. If this happens during a single-account check, only that account's previous result clears. The panel retries the list on the next idle refresh. Once the list loads, the warning clears and you decide whether to retry the check.
 - IMAP still uses Thunderbird’s inbox sync, which can update local caches. POP3 checks login without fetching messages. Other protocols and local accounts are skipped.
-- The add-on checks Thunderbird’s Work Offline setting before each probe. While offline it prompts you to reconnect and starts no IMAP sync or POP3 login. After going online, click Check or Check all accounts to update the results.
+- The add-on checks Thunderbird’s Work Offline setting before each probe. While offline it prompts you to reconnect and starts no IMAP sync or POP3 login. Once online, run a check to update the results.
 - A missing IMAP inbox fails the check and leaves the account root untouched.
 - The add-on never sends test messages or deletes folders, including names with the old .doctor-probe- prefix. The manifest requests only accountsRead. The experimental API still has access to Thunderbird internals.
 - Listing accounts times out after 10 seconds. The native probe has a 20-second timer and the background bridge has a 25-second deadline. Late replies cannot replace newer results. The underlying connection may continue after a timeout. Repeated clicks do not start concurrent probes.

@@ -319,6 +319,38 @@ def scenario(execute, password):
         check(remote(password) == restored, 'queued change affected server folders or messages')
         print('Queued POP3 account changed during full check, no additional login', flush=True)
 
+        # A fresh full check must not connect the queued POP3 account after
+        # Stop. Count the logins before reopening can trigger a roster read.
+        stopped = execute('panel', target='stopAll')
+        partial = {k: r['state'] for k, r in stopped['results'].items()}
+        check(stopped['stoppedAt'] == [len(partial), 3] and
+              partial.get(baseline['imap']['key']) == 'ok' and partial.items() <= remaining.items(),
+              'full stop did not retain only completed rows')
+        verify_pop3(3)
+        check(execute('panel', target=None) == stopped, 'stopped batch changed on reopen')
+        print('Full stop retained progress across reopen, no POP3 login', flush=True)
+
+        # Create two real failures and stop their retry after IMAP. The
+        # remaining POP3 failure must still be selectable in a new panel.
+        execute('offline', value=True)
+        failed = panel('all', bad, offline=True)
+        execute('offline', value=False)
+        stopped = execute('panel', target='stopRetry')
+        check(stopped['stoppedAt'] == [1, 2] and stopped['counts'] == ['1', '1', '1'],
+              'retry progress counted unrelated results')
+        verify_pop3(3)
+        partial = panel(None, ('ok', 'bad', 'skip'))
+        check(all(partial[kind] == failed[kind] for kind in ('pop3', 'none')),
+              'stopped retry replaced untouched results')
+        recovered = panel('retry', good)
+        check(all(recovered[kind] == partial[kind] for kind in ('imap', 'none')),
+              'retry changed a successful or skipped result')
+        panel(None, good, recovered)
+        verify_pop3(4)
+        verify_local(3)
+        check(remote(password) == restored, 'batch controls affected server folders or messages')
+        print('Retry stopped at 1 / 2, then retried POP3 only. Four logins, zero TOP, RETR or DELE.', flush=True)
+
 
 def main():
     check(Path(__file__).resolve() == SUITE / 'driver.py' and os.getuid() == 1000 and

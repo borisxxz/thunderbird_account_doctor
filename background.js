@@ -25,31 +25,49 @@ const STRINGS = {
 const lang = (navigator.language || "en").startsWith("zh") ? "zh-CN" : "en";
 const s = (key) => STRINGS[lang][key] ?? key;
 
-let state = { running: false, runningOne: null, startedAt: 0, results: [] };
+let state = { running: false, runningOne: null, startedAt: 0, batch: null, results: [] };
+let nextBatchId = 0, batchController = null;
 let latestRead = 0, lastSuccessfulRead = 0;
 let roster = new Map();
 
-const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+function pauseBetweenChecks(signal) {
+  return new Promise(resolve => {
+    const timer = setTimeout(resume, 400);
+    signal.addEventListener("abort", resume, { once: true });
+    function resume() {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", resume);
+      resolve();
+    }
+  });
+}
 
 // Guard messaging as well as the native 20-second timer. A late result
 // belongs to its original promise and cannot update a newer check.
-async function withDeadline(promise, ms, message) {
-  let timer;
+async function withDeadline(promise, ms, message, signal) {
+  let timer, cancel;
   try {
     return await Promise.race([
       promise,
       new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error(s(message))), ms);
+        if (signal) {
+          cancel = () => reject(signal.reason);
+          signal.addEventListener("abort", cancel, { once: true });
+          if (signal.aborted) cancel();
+        }
       })
     ]);
   } finally {
     clearTimeout(timer);
+    if (cancel) signal.removeEventListener("abort", cancel);
   }
 }
 
-async function readAccounts() {
+async function readAccounts(signal) {
   const request = ++latestRead;
-  const accounts = await withDeadline(messenger.accounts.list(false), 10000, "listTimeout");
+  const accounts = await withDeadline(messenger.accounts.list(false), 10000, "listTimeout", signal);
+  signal?.throwIfAborted();
   if (!Array.isArray(accounts) || accounts.some(a => !a?.id)) throw new Error(s("missing"));
   const snapshot = new Map();
   for (const account of accounts) {
@@ -110,15 +128,20 @@ function isCurrent(row) {
   return account && account.revision === row.revision;
 }
 
-async function checkAccount({ rootName, ...info }, queued = false) {
+async function checkAccount({ rootName, ...info }, queued = false, signal) {
+  const previous = state.results.find(r => r.id === info.id);
   const row = { ...info, state: info.skipKey ? 'skip' : 'running',
     detail: s(info.skipKey || 'running'), ms: null, ts: Date.now() };
-  state = { ...state, results: [...state.results, row] };
+  state = { ...state, results: previous
+    ? state.results.map(r => r === previous ? row : r)
+    : [...state.results, row] };
   if (info.skipKey) return false;
 
   // A panel read can retire this row while either operation is pending.
   function finish(result) {
-    state = { ...state, results: state.results.map(r => r === row ? result : r) };
+    state = { ...state, results: result
+      ? state.results.map(r => r === row ? result : r)
+      : state.results.filter(r => r !== row) };
   }
 
   if (queued) {
@@ -126,22 +149,28 @@ async function checkAccount({ rootName, ...info }, queued = false) {
     // the full roster or its subfolders, before handing its ID to the probe.
     let matches;
     try {
-      const live = await withDeadline(messenger.accounts.get(info.id, false), 10000, 'accountTimeout');
+      const live = await withDeadline(messenger.accounts.get(info.id, false), 10000, 'accountTimeout', signal);
+      signal.throwIfAborted();
       if (live !== null && (live?.id !== info.id || !live.type)) throw new Error(s('missing'));
       matches = live && accountInfo(live).revision === info.revision;
     } catch (error) {
-      finish({ ...row, state: 'unverified', detail: errorDetail(error), ts: Date.now() });
+      // No probe was sent. Stopping a retry leaves its original failure
+      // available, unless a newer roster has already retired this row.
+      if (signal.aborted) finish(previous);
+      else finish({ ...row, state: 'unverified', detail: errorDetail(error), ts: Date.now() });
       return false;
     }
     if (!isCurrent(row)) return false;
     if (!matches) {
       // Retire the original selection even if the old name returns later.
       roster.delete(info.id);
-      state = { ...state, results: state.results.filter(r => r !== row) };
+      finish(null);
       return false;
     }
   }
 
+  // The native operation has no cancellation API. Keep the lock and record
+  // its real outcome even if the user stops the rest of the batch.
   const t0 = Date.now();
   let result;
   try {
@@ -154,28 +183,79 @@ async function checkAccount({ rootName, ...info }, queued = false) {
   return true;
 }
 
-async function run() {
-  if (state.running || state.runningOne) return state;
-  state = { running: true, runningOne: null, startedAt: Date.now(), results: [] };
-
-  let accounts;
-  try {
-    accounts = await readAccounts();
-  } catch (error) {
-    state = { running: false, runningOne: null, startedAt: Date.now(), results: [listFailure(error)] };
-    return state;
-  }
-
-  let queued = false;
-  for (const account of accounts.values()) {
-    if (!isCurrent(account)) continue;
-    if (await checkAccount(account, queued)) {
-      queued = true;
-      await sleep(400);
+function failedTargets(targets) {
+  // Intersect the failures the user saw with current results. An old panel
+  // must not select a replacement or a failure from another check.
+  const selected = new Map();
+  if (Array.isArray(targets)) {
+    for (const target of targets) {
+      if (target?.id) selected.set(target.id, target.revision);
     }
   }
+  const failed = new Map();
+  for (const row of state.results) {
+    if (row.state === 'bad' && row.hasMail && isCurrent(row) && selected.get(row.id) === row.revision) {
+      failed.set(row.id, row.revision);
+    }
+  }
+  return failed;
+}
 
-  state = { ...state, running: false };
+async function runQueue(failed, signal) {
+  let accounts;
+  try {
+    accounts = await readAccounts(signal);
+  } catch (error) {
+    if (!signal.aborted) {
+      const retained = failed ? state.results : [];
+      state = { ...state, batch: null, results: [...retained, listFailure(error)] };
+    }
+    return;
+  }
+  if (signal.aborted) return;
+  const queue = [...accounts.values()].filter(a =>
+    isCurrent(a) && (!failed || failed.get(a.id) === a.revision));
+  // Progress is scoped to this fixed queue, separate from session totals.
+  state = { ...state, results: failed ? state.results : [],
+    batch: { ...state.batch, total: queue.length } };
+
+  let queued = false;
+  for (const account of queue) {
+    if (signal.aborted) break;
+    const probed = isCurrent(account) && await checkAccount(account, queued, signal);
+    if (signal.aborted && !probed) break;
+    const done = state.batch.done + 1;
+    state = { ...state, batch: { ...state.batch, done } };
+    if (probed && !signal.aborted && done < queue.length) {
+      queued = true;
+      await pauseBetweenChecks(signal);
+    }
+  }
+}
+
+async function run(mode = 'all', targets) {
+  if (state.running || state.runningOne) return state;
+  const failed = mode === 'failed' ? failedTargets(targets) : null;
+  if (failed && !failed.size) return { ...state, noFailures: true };
+
+  batchController = new AbortController();
+  state = { ...state, running: true, startedAt: Date.now(),
+    results: state.results.filter(row => row.id !== 'error'),
+    batch: { id: ++nextBatchId, mode, total: null, done: 0, stopRequested: false } };
+  try {
+    await runQueue(failed, batchController.signal);
+  } finally {
+    batchController = null;
+    state = { ...state, running: false };
+  }
+  return state;
+}
+
+function stop(batchId) {
+  if (state.running && state.batch && state.batch.id === batchId && !state.batch.stopRequested) {
+    state = { ...state, batch: { ...state.batch, stopRequested: true } };
+    batchController.abort();
+  }
   return state;
 }
 
@@ -188,7 +268,7 @@ async function runOne(accountId, revision) {
   // Reserve before the first await. Otherwise two rapid clicks can both pass.
   const previous = state.results.find(r => r.id === accountId);
   // Account discovery can take up to 10s. Retire the old outcome immediately.
-  state = { ...state, runningOne: accountId, startedAt: Date.now(),
+  state = { ...state, runningOne: accountId, startedAt: Date.now(), batch: null,
     results: state.results.filter(row => row.id !== accountId && row.id !== 'error') };
   let account;
   try {
@@ -229,6 +309,10 @@ messenger.runtime.onMessage.addListener((msg) => {
       return listAccounts(msg.includeStatus);
     case 'doctor.run':
       return run();
+    case 'doctor.retryFailed':
+      return run('failed', msg.targets);
+    case 'doctor.stop':
+      return Promise.resolve(stop(msg.batchId));
     case 'doctor.runOne':
       return runOne(msg.accountId, msg.revision);
     case 'doctor.status':

@@ -5,6 +5,18 @@ const STRINGS = {
     title: "Account Doctor",
     run: "Check all accounts",
     running: "Checking…",
+    retry: "Retry failed ({n})",
+    retrying: "Retrying failed accounts…",
+    noFailures: "The failed accounts have changed. Review the list before retrying.",
+    reading: "Reading accounts…",
+    progress: "{done} / {total} processed",
+    stop: "Stop checking",
+    stopHint: "Stopping lets the current check finish and keeps your results.",
+    stopping: "Stopping…",
+    stopPending: "Waiting for the current check to finish. No more checks will start.",
+    stopped: "Stopped after processing {done} / {total} accounts.",
+    stoppedEarly: "Stopped before checking any accounts.",
+    stopFailed: "Could not confirm the stop. Check progress and try again.",
     hint: "IMAP syncs the inbox using your mail settings. POP3 checks login only. The add-on does not delete folders or send test mail. Checks run only on request.",
     ok: "Connected",
     bad: "Failed",
@@ -31,6 +43,18 @@ const STRINGS = {
     title: "账户体检",
     run: "检测全部账户",
     running: "检测中…",
+    retry: "仅重试失败账户（{n}）",
+    retrying: "正在重试失败账户…",
+    noFailures: "失败账户已变更，请核对列表后再试。",
+    reading: "正在读取账户…",
+    progress: "已处理 {done} / {total}",
+    stop: "停止检测",
+    stopHint: "停止后只等当前检测结束，保留已有结果。",
+    stopping: "正在停止…",
+    stopPending: "正在等待当前检测结束，后续账户不会再检测。",
+    stopped: "已停止，本轮已处理 {done} / {total} 个账户。",
+    stoppedEarly: "已停止，尚未开始检测。",
+    stopFailed: "未能确认是否已停止，请核对进度后重试。",
     hint: "IMAP 按现有设置同步收件箱，POP3 只验证登录。插件不删除文件夹，也不发送测试邮件。仅在你点击时检测。",
     ok: "连接正常",
     bad: "连接失败",
@@ -79,12 +103,16 @@ function agoLabel(ts) {
 }
 
 let accountList = null;
+let openingRoster = null;
 let refreshRoster = null;
+let retryTargets = [];
+let activeBatchId = null;
+let stopErrorId = null;
 
 function currentResults(state) {
   // A full run builds a new list from scratch. A failed lookup cannot prove
   // deletion, so leave actual probe results visible alongside its warning.
-  if (state.running || accountList[0]?.id === "error") return state.results;
+  if (!accountList || state.running || accountList[0]?.id === "error") return state.results;
   const roster = new Map(accountList.map(a => [a.id, a]));
   return state.results.filter(row => {
     if (row.id === "error") return true;
@@ -158,12 +186,45 @@ function renderResultRow(r, busy) {
   });
 }
 
-function render(state) {
+function renderActions(state, busy) {
+  const batch = state.running ? state.batch : null;
+  activeBatchId = batch?.id ?? null;
+  $("actions").className = batch ? "batch" : "";
+  retryTargets = state.results
+    .filter(r => r.state === "bad" && r.id !== "error" && r.hasMail)
+    .map(({ id, revision }) => ({ id, revision }));
+
+  $("run").disabled = busy;
+  $("run").hidden = Boolean(batch);
+  $("run").textContent = state.running ? s("running") : s("run");
+  $("retry").hidden = Boolean(batch) || !retryTargets.length;
+  $("retry").disabled = busy || !retryTargets.length;
+  $("retry").textContent = s("retry", { n: retryTargets.length });
+  $("stop").hidden = !batch;
+  $("stop").disabled = !batch || batch.stopRequested;
+  $("stop").textContent = s(batch?.stopRequested ? "stopping" : "stop");
+  $("progressBox").hidden = !batch;
+  $("progress").hidden = !batch?.total;
+  let note = "";
+  if (batch) {
+    const label = batch.total ? s("progress", batch) : s("reading");
+    if ($("progressLabel").textContent !== label) $("progressLabel").textContent = label;
+    if (batch.total) {
+      $("progress").max = batch.total;
+      $("progress").value = batch.done;
+    }
+    note = s(batch.stopRequested ? "stopPending" : "stopHint");
+  } else if (state.batch?.stopRequested) {
+    note = state.batch.total ? s("stopped", state.batch) : s("stoppedEarly");
+  }
+  if ($("batchNote").textContent !== note) $("batchNote").textContent = note;
+}
+
+function render(state, busy = Boolean(state.running || state.runningOne)) {
   const list = $("list");
   const focused = document.activeElement?.dataset;
   list.replaceChildren();
 
-  const busy = Boolean(state.running || state.runningOne);
   const byId = new Map(state.results.map(r => [r.id, r]));
 
   if (accountList && accountList.length) {
@@ -215,13 +276,20 @@ function render(state) {
     // Avoid announcing unchanged totals on every poll.
     if ($(id).textContent !== String(count)) $(id).textContent = String(count);
   }
-  $("last").textContent = busy ? s("running") : latest ? s("lastRun", { ago: agoLabel(latest) }) : s("noChecks");
+  const activity = !state.running && !state.runningOne ? "reading"
+    : state.batch?.mode === "failed" ? "retrying" : "running";
+  $("last").textContent = busy ? s(activity) : latest ? s("lastRun", { ago: agoLabel(latest) }) : s("noChecks");
+  renderActions(state, busy);
   // A just-disabled button can retain focus until the next paint. Only
   // restore it on ordinary polls, never over an explicit return target.
   if (focused?.account && !busy && focusOnReady === null) focusAccount(focused, true);
 }
 
 function focusAccount(target, keepScroll = false) {
+  if (target.retry && !$("retry").hidden) {
+    $("retry").focus();
+    return;
+  }
   const button = [...$("list").querySelectorAll("button.one")].find(b =>
     b.dataset.account === target.account && b.dataset.revision === target.revision);
   // Preserve the reading position during an ordinary poll, but reveal the
@@ -234,6 +302,13 @@ let focusOnReady = null;
 function rememberFocus() {
   const active = document.activeElement;
   if (active?.disabled) return;
+  if (active === $("retry")) focusOnReady = { retry: true };
+  if (active === $("stop")) {
+    // A transient failure may disable Stop. Keep the original button as
+    // the return target when this batch eventually finishes.
+    focusOnReady ??= {};
+    focusOnReady.stopId = activeBatchId;
+  }
   if (active === $("run") || active?.dataset?.account) focusOnReady = { ...active.dataset };
 }
 
@@ -251,6 +326,27 @@ function scheduleRefresh(delayMs) {
   pollTimer = setTimeout(refresh, delayMs);
 }
 
+function showStatus(state, busy) {
+  const stopFailed = state.running && state.batch?.id === stopErrorId && !state.batch.stopRequested;
+  setNotice(stopFailed ? s("stopFailed") : requestError);
+  if (busy) rememberFocus();
+  render({ ...state, results: currentResults(state) }, busy || pending);
+  if (focusOnReady?.stopId != null && !$("stop").disabled) {
+    if (focusOnReady.stopId === activeBatchId && document.hasFocus() && document.activeElement === document.body) {
+      $("stop").focus();
+    }
+    delete focusOnReady.stopId;
+  }
+}
+
+function loadRoster() {
+  const read = () => send({ type: "doctor.accounts", includeStatus: true });
+  if (accountList) return read();
+  // Progress polls and Stop can overlap the very first panel lookup.
+  openingRoster ??= read().finally(() => { openingRoster = null; });
+  return openingRoster;
+}
+
 async function refresh() {
   const ticket = ++generation;
   let state;
@@ -263,21 +359,31 @@ async function refresh() {
     setNotice(s("unavailable"));
     rememberFocus();
     $("run").disabled = true;
+    $("retry").disabled = true;
+    $("stop").disabled = true;
     for (const btn of $("list").querySelectorAll("button.one")) btn.disabled = true;
     scheduleRefresh(2000);
     return;
   }
   if (ticket !== generation) return;
   let busy = Boolean(state.running || state.runningOne);
-  // A failed check already waited for account discovery. Show its error
-  // immediately instead of blocking the panel on a second 10s timeout.
+  // Keep progress and Stop live while the opening roster is in flight.
+  if (!accountList && state.running && state.batch) {
+    showStatus(state, true);
+    scheduleRefresh(350);
+  }
+  // Do not wait for the same list again immediately after failure or stop.
   const listError = state.results.find(row => row.id === "error");
-  if (accountList && !busy && refreshRoster === "afterCheck" && listError) {
-    if (accountList[0]?.id === "error") accountList = [listError];
+  const stoppedReading = state.batch?.stopRequested && state.batch.total === null;
+  if (accountList && !busy && refreshRoster === "afterCheck" && (listError || stoppedReading)) {
+    if (listError && accountList[0]?.id === "error") accountList = [listError];
     refreshRoster = "retry";
   } else if (!accountList || (!busy && refreshRoster)) {
+    // A completed batch should not look stoppable while the final roster
+    // is loading. Show its results but keep the check buttons locked.
+    if (!busy && activeBatchId !== null) showStatus(state, true);
     let snapshot;
-    try { snapshot = await send({ type: "doctor.accounts", includeStatus: true }); } catch { /* retry while idle */ }
+    try { snapshot = await loadRoster(); } catch { /* retry while idle */ }
     if (ticket !== generation) return;
     if (Array.isArray(snapshot?.results)) {
       state = snapshot;
@@ -294,27 +400,51 @@ async function refresh() {
       !accountList.some(a => a.id === focusOnReady.account && String(a.revision ?? "") === focusOnReady.revision)) {
     requestError = s("selectionChanged");
   }
-  setNotice(requestError);
-  if (busy) rememberFocus();
-  $("run").disabled = busy || pending;
-  $("run").textContent = state.running ? s("running") : s("run");
-  render({ ...state, results: currentResults(state), running: busy || pending });
+  showStatus(state, busy);
   if (focusOnReady !== null && !$("run").disabled) {
-    if (document.hasFocus() && document.activeElement === document.body) focusAccount(focusOnReady);
+    // Thunderbird may keep a hidden button focused until the next paint.
+    // Restore immediately, but never steal focus from another active control.
+    const active = document.activeElement;
+    if (document.hasFocus() && (active === document.body || active?.hidden || active?.disabled)) {
+      focusAccount(focusOnReady);
+    }
     focusOnReady = null;
   }
-  scheduleRefresh(busy || pending ? 800 : 10000);
+  scheduleRefresh(state.running ? 350 : busy || pending ? 800 : 10000);
 }
 
-async function requestCheck(id, revision) {
+async function requestStop() {
+  if (activeBatchId === null || $("stop").disabled) return;
+  const batchId = activeBatchId;
+  const ticket = ++generation;
+  stopErrorId = null;
+  rememberFocus();
+  focusOnReady ??= {};
+  $("stop").disabled = true;
+  $("stop").textContent = s("stopping");
+  setNotice("");
+  // A lost acknowledgement must not stop status polling.
+  scheduleRefresh(800);
+  try {
+    const reply = await send({ type: "doctor.stop", batchId });
+    if (!Array.isArray(reply?.results)) throw new Error();
+  } catch {
+    if (ticket === generation) stopErrorId = batchId;
+  }
+  if (ticket === generation) await refresh();
+}
+
+async function requestCheck(id, revision, targets) {
   if (pending || $("run").disabled) return;
   pending = true;
   generation++;
   requestError = "";
   setNotice("");
-  focusOnReady = { account: id, revision: String(revision ?? "") };
+  focusOnReady = targets ? { retry: true } : { account: id, revision: String(revision ?? "") };
   $("run").disabled = true;
-  if (!id) $("run").textContent = s("running");
+  $("retry").disabled = true;
+  if (targets) $("retry").textContent = s("retrying");
+  else if (!id) $("run").textContent = s("running");
   for (const btn of $("list").querySelectorAll("button.one")) {
     btn.disabled = true;
     if (id === btn.dataset.account) btn.textContent = s("running");
@@ -322,8 +452,11 @@ async function requestCheck(id, revision) {
   scheduleRefresh(150);
   let reply;
   try {
-    reply = await send(id ? { type: "doctor.runOne", accountId: id, revision } : { type: "doctor.run" });
+    const message = targets ? { type: "doctor.retryFailed", targets }
+      : id ? { type: "doctor.runOne", accountId: id, revision } : { type: "doctor.run" };
+    reply = await send(message);
     if (!Array.isArray(reply?.results)) requestError = s("submissionFailed");
+    else if (targets && (reply.noFailures || reply.batch?.total === 0)) requestError = s("noFailures");
     else if (reply.targetChanged) {
       requestError = s("targetChanged");
       setNotice(requestError);
@@ -341,5 +474,9 @@ async function requestCheck(id, revision) {
 }
 
 $("run").addEventListener("click", () => requestCheck());
+$("retry").addEventListener("click", () => {
+  if (!$("retry").disabled) return requestCheck(null, null, retryTargets);
+});
+$("stop").addEventListener("click", requestStop);
 
 refresh();

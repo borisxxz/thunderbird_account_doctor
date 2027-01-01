@@ -40,14 +40,31 @@
       border: 1px solid transparent; background: var(--accent); color: var(--on-accent);
       cursor: pointer; transition: filter 160ms, background-color 160ms;
     }
-    #run { width: 100%; margin: 12px 0; }
-    .one { flex: none; max-width: 50%; background: var(--wash); color: var(--accent); }
+    #actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 12px 0; }
+    #actions.batch {
+      position: sticky; top: 0; z-index: 1; background: var(--paper);
+      margin: 0 -6px; padding: 12px 6px;
+    }
+    #actions button { flex: 1 1 auto; min-width: 0; max-width: 100%; }
+    #retry:enabled, .one { background: var(--wash); color: var(--accent); }
+    .one { flex: none; max-width: 50%; }
+    #stop:enabled { background: var(--surface); color: var(--ink); border-color: var(--muted); }
+    #progressBox { flex: 5 1 10em; min-width: 0; font-weight: 600; }
+    #progress { width: 100%; height: .4375rem; accent-color: var(--accent); }
+    #progress:not([hidden]) { display: block; margin-top: 6px; }
+    @media (forced-colors: none) {
+      #progress { appearance: none; border: 0; background: var(--line); border-radius: 6px; overflow: hidden; }
+      #progress::-moz-progress-bar { background: var(--accent); }
+      #progress::-webkit-progress-bar { background: var(--line); }
+      #progress::-webkit-progress-value { background: var(--accent); }
+    }
+    #batchNote { color: var(--muted); margin: 0 0 12px; font-size: .8125rem; }
     button:enabled:hover { filter: brightness(.93); }
     button:enabled:active { filter: brightness(.84); }
     button:disabled { color: var(--muted); background: var(--paper); border-color: var(--line); cursor: wait; }
     button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
     #notice { color: var(--bad); margin: 0 0 10px; }
-    #notice:empty, #list:empty { display: none; }
+    #notice:empty, #batchNote:empty, #list:empty { display: none; }
     .row, .empty { margin: 0; padding: 12px; }
     .row + .row { border-top: 1px solid var(--line); }
     .dot { flex: none; width: 9px; height: 9px; border: 2px solid currentColor; border-radius: 50%; color: var(--muted); }
@@ -94,7 +111,16 @@
       <div class="bad"><strong id="failed">–</strong><span id="badLabel"></span></div>
       <div><strong id="skipped">–</strong><span id="skipLabel"></span></div>
     </div>
-    <button type="button" id="run" disabled aria-describedby="hint"></button>
+    <div id="actions">
+      <button type="button" id="run" disabled aria-describedby="hint"></button>
+      <button type="button" id="retry" hidden disabled aria-describedby="hint"></button>
+      <div id="progressBox" hidden>
+        <span id="progressLabel" role="status" aria-atomic="true"></span>
+        <progress id="progress" aria-labelledby="progressLabel" hidden></progress>
+      </div>
+      <button type="button" id="stop" hidden disabled aria-describedby="batchNote"></button>
+    </div>
+    <p id="batchNote" role="status"></p>
     <p role="alert" id="notice"></p>
     <div id="list"></div>
     <p id="hint"></p>
