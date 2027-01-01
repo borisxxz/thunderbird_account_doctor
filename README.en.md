@@ -3,16 +3,18 @@
 English | **[中文](./README.md)**
 
 ![Thunderbird](https://img.shields.io/badge/Thunderbird-121%2B-%230F8FFF?logo=thunderbird&logoColor=white)
-![Version](https://img.shields.io/badge/version-0.0.12-indigo)
+![Version](https://img.shields.io/badge/version-0.0.13-indigo)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 > One-click health check add-on for Thunderbird: checks IMAP inbox sync, POP3 login and response times.
 
-## In development for 0.0.13
+## What's new in 0.0.13
 
 - **Track progress** during a full check or a retry. “12 / 30 processed” counts all accounts handled in this run, including those skipped, unverifiable or removed from the queue after a change. The totals above still reflect each account's latest result.
 - **Stop checking** prevents further connections. A check already in progress can finish or time out, and completed results stay visible. Progress and the stop button stay at the top as you scroll. Closing the panel leaves the check running. Reopen it to see progress or stop.
-- **Retry failed** shows how many accounts you can retry. It checks the failures you see when you click, excluding accounts that have changed or already recovered. List errors, unchecked accounts and skipped accounts are excluded. If you stop, the remaining failures stay available for another retry.
+- **Retry failed** shows how many accounts you can retry. It checks only the accounts listed as failed when you click, leaving out any that have changed or recovered. List errors, unchecked accounts and skipped accounts don't count. If you stop, the remaining failures stay available for another retry.
+
+The extension ID, permissions and automatic updates on both channels stay the same.
 
 ## What's new in 0.0.12
 
@@ -20,8 +22,6 @@ English | **[中文](./README.md)**
 - Before checking a single account, the add-on verifies your selection. If it detects a change or removal, it clears the outdated result and asks you to choose again. Keyboard focus stays off any replacement with the same ID.
 - During a full check, the add-on verifies queued accounts again before connecting, even after you close the panel. If verification fails or times out, it marks that account as “Not checked” and continues with the next one.
 - When Thunderbird is offline, the panel asks you to reconnect and retry. If Thunderbird cannot find the IMAP inbox, the check fails without syncing the account root.
-
-The extension ID, permissions and automatic updates on both channels stay the same.
 
 ## Features
 
