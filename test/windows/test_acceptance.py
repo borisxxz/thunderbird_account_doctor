@@ -131,15 +131,20 @@ class HarnessTests(unittest.TestCase):
     def test_assistant_permissions_are_checked_by_version(self):
         addon = MODULE['ADDONS']['assistant']
         web = ['http://*/*', 'https://*/*']
-        self.assertTrue(set(web + ['compose', 'compose.send', 'compose.save']).isdisjoint(addon['permissions']))
+        optional = web + ['compose']
+        forbidden = set(optional + ['compose.send', 'compose.save'])
         for phase in ('previous', 'current'):
             release = addon[phase]
+            self.assertTrue(forbidden.isdisjoint(release.get('permissions', addon['permissions'])))
+            self.assertEqual(release['optional_permissions'], optional)
+            other = addon['current' if phase == 'previous' else 'previous']
             version = release['version']
             feed, url = MODULE['urls'](addon, 'cnb', version)
             document = {'addons': {addon['id']: {'updates': [{'version': version, 'update_link': url}]}}}
-            optional = web + (['compose'] if phase == 'current' else [])
             for fault in ('required', 'missing', 'optional', 'extra', 'compose', 'compose.send', 'compose.save', None):
                 with self.subTest(phase=phase, fault=fault):
+                    root = self.root / f'{phase}-{fault}'
+                    root.mkdir()
                     manifest = {
                         'browser_specific_settings': {'gecko': {'id': addon['id'], 'update_url': feed}},
                         'version': version,
@@ -155,7 +160,7 @@ class HarnessTests(unittest.TestCase):
                     elif fault == 'extra':
                         manifest['optional_permissions'] = optional + ['tabs']
                     elif fault == 'compose':
-                        manifest['optional_permissions'] = web if phase == 'current' else web + ['compose']
+                        manifest['optional_permissions'] = web
                     elif fault in ('compose.send', 'compose.save'):
                         manifest['optional_permissions'] = optional + [fault]
                     data = io.BytesIO()
@@ -163,14 +168,16 @@ class HarnessTests(unittest.TestCase):
                         z.writestr('manifest.json', json.dumps(manifest))
                     payload = data.getvalue()
                     responses = {feed: json.dumps(document).encode(), url: payload}
-                    with patch.dict(SCOPE, download=responses.__getitem__), \
+                    # Both releases now agree. Make the other pin distinct to catch a wrong-phase lookup.
+                    with patch.dict(other, optional_permissions=web), \
+                            patch.dict(SCOPE, download=responses.__getitem__), \
                             patch.dict(release, cnb=hashlib.sha256(payload).hexdigest()):
                         if fault:
                             with self.assertRaisesRegex(Failure, 'permissions'):
-                                MODULE['package'](self.root, 'assistant', 'cnb', phase)
-                            self.assertFalse((self.root / url.rsplit('/', 1)[1]).exists())
+                                MODULE['package'](root, 'assistant', 'cnb', phase)
+                            self.assertEqual(list(root.iterdir()), [])
                         else:
-                            result = MODULE['package'](self.root, 'assistant', 'cnb', phase)
+                            result = MODULE['package'](root, 'assistant', 'cnb', phase)
                             self.assertEqual(result['path'].read_bytes(), payload)
 
     def test_permanent_install_then_real_restart_without_reinstall(self):

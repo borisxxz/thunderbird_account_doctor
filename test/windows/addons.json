@@ -56,18 +56,19 @@
       "mailTabs"
     ],
     "previous": {
-      "version": "0.0.30",
-      "github": "f9eb4feea18303b269a7764f496f8ba5068a133f2376bc5eeee312edede8d570",
-      "cnb": "c4844c3c7a37dbda1247155f25de242c86b2edd3c3e6d4d5416e87e9587650df",
-      "optional_permissions": [
-        "http://*/*",
-        "https://*/*"
-      ]
-    },
-    "current": {
       "version": "0.0.31",
       "github": "be130856d757580f2b1df2da2cd29cf160c5c43d967d7c289b40b84b9872fbb7",
       "cnb": "b21cfd6a35263c6835427991b7d52bdeed27c9368779acbe12b095cea764661c",
+      "optional_permissions": [
+        "http://*/*",
+        "https://*/*",
+        "compose"
+      ]
+    },
+    "current": {
+      "version": "0.0.32",
+      "github": "7386e77adf1efa6f19b725a7ce44e81ae70e2213d1d71cf69cc8309387dd9195",
+      "cnb": "97278039695f665105442fd5fde6824fd3c45eaa945586e32295cd02dadafc33",
       "optional_permissions": [
         "http://*/*",
         "https://*/*",
